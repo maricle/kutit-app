@@ -323,12 +323,29 @@
   /* ---------- diagrama de cantos (compartido desktop/mobile) ---------- */
   .canto-widget{margin-top:4px;}
   .canto-widget-label{font-size:13.5px;font-weight:600;margin-bottom:8px;display:block;}
-  .canto-diagrama{width:100%;max-width:220px;height:auto;display:block;margin:0 auto;user-select:none;touch-action:manipulation;}
-  .canto-lado{fill:#d8d8d8;stroke:var(--blanco);stroke-width:1;cursor:pointer;}
-  .canto-lado:hover{fill:#c9c9c9;}
-  .canto-lado.activo{fill:var(--amarillo);}
-  .canto-pieza-fondo{fill:var(--blanco);stroke:#999;stroke-width:1.5;}
-  .canto-pieza-texto{font-family:Montserrat,sans-serif;font-size:9px;font-weight:700;fill:#888;text-anchor:middle;}
+  .canto-diagrama{width:100%;max-width:280px;height:auto;display:block;margin:0 auto;user-select:none;touch-action:manipulation;}
+  .canto-lado{cursor:pointer;}
+  .canto-lado .canto-banda{fill:#d8d8d8;stroke:var(--blanco);stroke-width:1;}
+  .canto-lado:hover .canto-banda{fill:#c9c9c9;}
+  .canto-lado.activo .canto-banda{fill:var(--amarillo);stroke:#c9a200;}
+  .canto-lado .canto-hit{fill:transparent;}
+  .canto-pieza-fondo{fill:#faf8f3;stroke:#999;stroke-width:1.2;}
+  .canto-pieza-texto{font-family:Montserrat,sans-serif;font-size:11px;font-weight:700;fill:#555;text-anchor:middle;dominant-baseline:middle;}
+  .canto-lado-texto{font-family:Montserrat,sans-serif;font-size:9.5px;font-weight:700;fill:#888;text-anchor:middle;dominant-baseline:middle;pointer-events:none;}
+  .canto-lado.activo .canto-lado-texto{fill:var(--negro);}
+  .canto-aviso-escala{font-size:11px;color:#888;text-align:center;margin-top:4px;}
+
+  /* ---------- material por pieza ---------- */
+  table.cortes td select.sel-material-pieza{
+    width:100%;min-width:130px;padding:7px 6px;font-size:12.5px;border-radius:4px;
+  }
+  .piezas-sin-material .col-material{display:none;}
+  .pegar-listado{margin-top:10px;}
+  .pegar-listado textarea{
+    width:100%;min-height:120px;padding:10px 12px;border:1px solid var(--gris-borde);border-radius:var(--radius);
+    font-family:inherit;font-size:14px;resize:vertical;
+  }
+  .pegar-listado textarea:focus{outline:none;border-color:var(--amarillo);box-shadow:0 0 0 3px rgba(251,203,0,.35);}
 
   /* ---------- modal cantos (desktop) ---------- */
   .modal-overlay{
@@ -344,7 +361,7 @@
     background:var(--blanco);
     border-radius:var(--radius);
     padding:22px;
-    max-width:300px;
+    max-width:360px;
     width:100%;
     text-align:center;
   }
@@ -380,7 +397,24 @@
   .placa-card{border:1px solid var(--gris-borde);border-radius:var(--radius);padding:14px;background:var(--blanco);}
   .placa-card-titulo{font-weight:800;font-size:13.5px;color:var(--negro);margin-bottom:2px;}
   .placa-card-material{font-size:12px;color:#666;margin-bottom:10px;}
-  .placa-svg-wrap{border:1px solid var(--gris-borde);border-radius:4px;overflow:hidden;background:var(--gris-sobrante);}
+  .placa-svg-wrap{border:1px solid var(--gris-borde);border-radius:4px;overflow:hidden;background:var(--gris-sobrante);position:relative;}
+  .placa-svg-wrap img{cursor:zoom-in;}
+  .placa-zoom-hint{
+    position:absolute;right:8px;bottom:8px;background:rgba(17,17,17,.75);color:#fff;font-size:11.5px;
+    font-weight:700;padding:4px 8px;border-radius:4px;pointer-events:none;font-family:Montserrat,sans-serif;
+  }
+  .placa-acciones{display:flex;gap:8px;margin-top:10px;}
+  .placa-acciones button{
+    flex:1;border:1px solid var(--gris-borde);background:var(--blanco);border-radius:4px;padding:8px;
+    font-size:12.5px;font-weight:700;cursor:pointer;color:var(--texto);font-family:Montserrat,sans-serif;
+  }
+  .placa-acciones button:hover{background:var(--gris);border-color:var(--amarillo);}
+  .material-seccion{margin-bottom:26px;}
+  .material-seccion-titulo{
+    font-family:Montserrat,sans-serif;font-weight:800;font-size:16px;color:var(--negro);
+    border-left:5px solid var(--amarillo);padding:4px 0 4px 10px;margin:0 0 4px;
+  }
+  .material-seccion-sub{font-size:12.5px;color:#666;margin:0 0 12px 15px;}
   .placa-info{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:12px;color:#555;}
   .placa-info b{color:var(--negro);}
   .leyenda-cuadro{width:13px;height:13px;border-radius:2px;border:1px solid #999;display:inline-block;}
@@ -517,8 +551,9 @@
           <div class="material-opcion" id="opcionSinMaterial" data-valor="no">Llevo mi propia placa</div>
         </div>
         <div class="field" id="materialField" hidden>
-          <label for="material">Tipo de material</label>
+          <label for="material">Material principal</label>
           <select id="material"></select>
+          <p class="ayuda" style="margin:8px 0 0;">¿Alguna pieza va en otro material (por ejemplo el fondo en 5.5 mm)? En el paso siguiente podés elegir el material de cada pieza.</p>
         </div>
         <div class="grid2" id="medidaPropiaField" hidden>
           <div class="field">
@@ -542,10 +577,10 @@
     <div data-paso-contenido="2" hidden>
       <div class="card">
         <h2>Agregá las piezas que necesitás</h2>
-        <p class="ayuda">Ingresá las medidas de cada pieza en milímetros. Si necesitás canto, marcá los lados correspondientes.</p>
+        <p class="ayuda">Ingresá las medidas de cada pieza en milímetros. Si necesitás canto, marcá los lados correspondientes.<span id="ayudaMaterialPieza"> Si una pieza va en otro material (por ejemplo el fondo), elegilo en "Material".</span></p>
 
         <!-- tabla desktop -->
-        <div class="piezas-desktop">
+        <div class="piezas-desktop" id="piezasDesktop">
           <div class="table-wrap">
             <table class="cortes">
               <thead>
@@ -555,13 +590,14 @@
                   <th>Largo (mm)</th>
                   <th>Ancho (mm)</th>
                   <th>Cantos</th>
+                  <th class="col-material">Material</th>
                   <th>Acciones</th>
                 </tr>
               </thead>
               <tbody id="cortesBodyDesktop"></tbody>
             </table>
           </div>
-          <p class="ayuda-paste">Podés copiar y pegar varias piezas desde Excel.</p>
+          <p class="ayuda-paste">Podés copiar varias filas de Excel (Descripción, Cantidad, Largo, Ancho) y pegarlas en cualquier celda.</p>
         </div>
 
         <!-- tarjetas mobile -->
@@ -570,6 +606,11 @@
         <button type="button" class="add-btn" id="addPiezaBtn">+ Agregar pieza</button>
         <button type="button" class="add-btn" id="btnCargarFoto">📷 Cargar piezas desde una foto</button>
         <input type="file" id="fotoInput" accept="image/*" hidden>
+        <button type="button" class="add-btn" id="btnPegarListado">📋 Pegar un listado</button>
+        <div class="pegar-listado" id="pegarListado" hidden>
+          <textarea id="textoListado" placeholder="Pegá tu listado, una pieza por línea. Por ejemplo:&#10;2 laterales 700x550&#10;Estante 800 x 500 x3&#10;Fondo 1200x800&#10;&#10;También sirve copiado de Excel (Descripción, Cantidad, Largo, Ancho)."></textarea>
+          <button type="button" class="btn-full" id="btnAgregarListado" style="margin-top:8px;">Agregar piezas del listado</button>
+        </div>
 
         <div class="resumen-linea" id="resumenPaso2" style="margin-top:16px;"></div>
       </div>
@@ -642,12 +683,14 @@
 <div class="modal-overlay" id="cantoModal">
   <div class="modal-caja">
     <h3>Seleccioná los lados con canto</h3>
-    <p>Tocá cada lado de la pieza para activar o desactivar el canto.</p>
+    <p id="cantoModalAyuda">Tocá cada lado de la pieza para activar o desactivar el canto.</p>
     <div id="cantoModalDiagrama"></div>
     <button type="button" class="btn-full" style="margin-top:16px;" id="cantoModalListo">Listo</button>
   </div>
 </div>
 
+<script src="/static/panel_lineas.js"></script>
+<script src="/static/visor_placas.js"></script>
 <script>
 (function(){
   const HONEYPOT_FIELD = "{{ honeypot_field }}";
@@ -661,11 +704,15 @@
   let materiales = [];
   const precios = {corte:null, canto:null};
   let piezas = [];
-  let distribucion = null; // resultado de POST /distribucion
+  // Una entrada por material del pedido: {clave, nombre, precio, cortes,
+  // resultado (POST /distribucion) | null, aviso}. Ver calcularDistribucion.
+  let distribuciones = [];
   let pedidoConfirmado = null;
 
+  // materialClave: '' = usa el material principal (paso 1); si no, la clave
+  // de otro material (ver claveMaterial) — ej. el fondo de 5.5 mm.
   function nuevaPieza(){
-    return {descripcion:'', cantidad:1, alto:2750, ancho:1830, canto_1:false, canto_2:false, canto_3:false, canto_4:false, rotar:true};
+    return {descripcion:'', cantidad:1, alto:2750, ancho:1830, canto_1:false, canto_2:false, canto_3:false, canto_4:false, rotar:true, materialClave:''};
   }
   piezas.push(nuevaPieza());
 
@@ -721,17 +768,29 @@
       materialSelect.innerHTML = '';
       materiales.forEach(m => {
         const opt = document.createElement('option');
-        opt.value = m.nombre;
+        opt.value = claveMaterial(m);
         opt.textContent = m.nombre;
-        if (m.id != null) opt.dataset.id = m.id;
-        if (m.manual_id != null) opt.dataset.manualId = m.manual_id;
-        if (m.precio != null) opt.dataset.precio = m.precio;
-        if (m.ancho != null) opt.dataset.ancho = m.ancho;
-        if (m.largo != null) opt.dataset.largo = m.largo;
         materialSelect.appendChild(opt);
       });
+      if (pasoActual === 2) renderPiezas();
     })
     .catch(() => {});
+
+  function claveMaterial(m){
+    if (m.id != null) return 'o:' + m.id;
+    if (m.manual_id != null) return 'm:' + m.manual_id;
+    return 'n:' + m.nombre;
+  }
+  function materialPorClave(clave){
+    return materiales.find(m => claveMaterial(m) === clave) || null;
+  }
+  // Clave del material en que va una pieza: el suyo propio o el principal.
+  function claveEfectiva(p){
+    return (p.materialClave && materialPorClave(p.materialClave)) ? p.materialClave : materialSelect.value;
+  }
+  function hayVariosMateriales(){
+    return conMaterial === 'si' && materiales.length > 1;
+  }
 
   fetch('/precios')
     .then(res => res.ok ? res.json() : {})
@@ -750,6 +809,7 @@
       return;
     }
     mostrarMensaje('msgPaso1', '', '');
+    renderPiezas();
     mostrarPaso(2);
   });
 
@@ -758,41 +818,112 @@
   const cortesMobile = document.getElementById('cortesMobile');
   const resumenPaso2 = document.getElementById('resumenPaso2');
 
-  const ETIQUETAS_LADO = {canto_1:'Izquierda', canto_2:'Derecha', canto_3:'Arriba', canto_4:'Abajo'};
+  // Mismo criterio que el optimizador y el panel interno (L1/L2/A1/A2):
+  // canto_1/canto_2 van sobre los lados que miden el largo, canto_3/canto_4
+  // sobre los que miden el ancho (ver optimizador/modelos.py).
+  const ETIQUETAS_LADO = {canto_1:'L1', canto_2:'L2', canto_3:'A1', canto_4:'A2'};
 
+  function nombresCantos(p){
+    return Object.keys(ETIQUETAS_LADO).filter(k => p[k]).map(k => ETIQUETAS_LADO[k]);
+  }
+
+  // Dibuja la pieza con su forma real (proporción largo × ancho, el largo
+  // en horizontal), para que el cliente reconozca qué lado está eligiendo:
+  // una pieza de 2000 × 400 se ve larga y angosta, una de 600 × 600 cuadrada.
+  // Cada lado muestra su nombre y su medida.
   function crearDiagramaCanto(pieza, onCambio){
     const NS = 'http://www.w3.org/2000/svg';
+    const VB_W = 280, VB_H = 200;
+    const BANDA = 13;        // grosor de la franja de canto
+    const ETIQ = 18;         // espacio para el texto de cada lado
+    const MIN_LADO = 34;     // lado mínimo dibujado, para que se pueda tocar
+
+    const largo = Number(pieza.alto) || 0, ancho = Number(pieza.ancho) || 0;
+    const maxW = VB_W - 2 * (BANDA + ETIQ) - 8;
+    const maxH = VB_H - 2 * (BANDA + ETIQ) - 8;
+    let w, h;
+    if (largo > 0 && ancho > 0){
+      const escala = Math.min(maxW / largo, maxH / ancho);
+      w = largo * escala; h = ancho * escala;
+    } else {
+      w = maxW; h = maxH * 0.65;
+    }
+    const fueraDeEscala = w < MIN_LADO || h < MIN_LADO;
+    w = Math.max(w, MIN_LADO); h = Math.max(h, MIN_LADO);
+    const x0 = (VB_W - w) / 2, y0 = (VB_H - h) / 2;
+
     const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', '0 0 120 90');
+    svg.setAttribute('viewBox', `0 0 ${VB_W} ${VB_H}`);
     svg.setAttribute('class', 'canto-diagrama');
+    svg.setAttribute('role', 'group');
+    svg.setAttribute('aria-label', `Pieza de ${largo || '?'} × ${ancho || '?'} mm`);
 
-    const fondo = document.createElementNS(NS, 'rect');
-    fondo.setAttribute('x', 14); fondo.setAttribute('y', 12);
-    fondo.setAttribute('width', 92); fondo.setAttribute('height', 66);
-    fondo.setAttribute('class', 'canto-pieza-fondo');
-    svg.appendChild(fondo);
+    const el = (tag, attrs, clase) => {
+      const n = document.createElementNS(NS, tag);
+      Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+      if (clase) n.setAttribute('class', clase);
+      return n;
+    };
 
+    svg.appendChild(el('rect', {x: x0, y: y0, width: w, height: h}, 'canto-pieza-fondo'));
+    const medidaTxt = el('text', {x: x0 + w / 2, y: y0 + h / 2}, 'canto-pieza-texto');
+    medidaTxt.textContent = largo && ancho ? `${largo} × ${ancho}` : 'Pieza';
+    if (h < 22 || w < 70) medidaTxt.setAttribute('font-size', '9');
+    svg.appendChild(medidaTxt);
+
+    const mm = (v) => v ? `${v} mm` : '';
     const lados = [
-      {campo:'canto_3', x:14, y:2,  w:92, h:10},  // arriba
-      {campo:'canto_4', x:14, y:78, w:92, h:10},  // abajo
-      {campo:'canto_1', x:2,  y:12, w:12, h:66},  // izquierda
-      {campo:'canto_2', x:106,y:12, w:12, h:66},  // derecha
+      // L2 arriba, L1 abajo (miden el largo); A1 izquierda, A2 derecha (miden el ancho)
+      {campo:'canto_2', banda:{x:x0, y:y0 - BANDA, width:w, height:BANDA},
+       texto:{x:x0 + w / 2, y:y0 - BANDA - ETIQ / 2}, rot:0, etiqueta:`L2 · ${mm(largo)}`},
+      {campo:'canto_1', banda:{x:x0, y:y0 + h, width:w, height:BANDA},
+       texto:{x:x0 + w / 2, y:y0 + h + BANDA + ETIQ / 2}, rot:0, etiqueta:`L1 · ${mm(largo)}`},
+      {campo:'canto_3', banda:{x:x0 - BANDA, y:y0, width:BANDA, height:h},
+       texto:{x:x0 - BANDA - ETIQ / 2, y:y0 + h / 2}, rot:-90, etiqueta:`A1 · ${mm(ancho)}`},
+      {campo:'canto_4', banda:{x:x0 + w, y:y0, width:BANDA, height:h},
+       texto:{x:x0 + w + BANDA + ETIQ / 2, y:y0 + h / 2}, rot:90, etiqueta:`A2 · ${mm(ancho)}`},
     ];
     lados.forEach(l => {
-      const rect = document.createElementNS(NS, 'rect');
-      rect.setAttribute('x', l.x); rect.setAttribute('y', l.y);
-      rect.setAttribute('width', l.w); rect.setAttribute('height', l.h);
-      rect.setAttribute('rx', 2);
-      rect.setAttribute('class', 'canto-lado' + (pieza[l.campo] ? ' activo' : ''));
-      rect.setAttribute('data-campo', l.campo);
-      rect.addEventListener('click', () => {
+      const g = el('g', {'data-campo': l.campo, tabindex: 0, role: 'button'}, 'canto-lado' + (pieza[l.campo] ? ' activo' : ''));
+      g.setAttribute('aria-pressed', pieza[l.campo] ? 'true' : 'false');
+      g.setAttribute('aria-label', `Canto ${l.etiqueta}`);
+      // Zona de toque más grande que la franja visible (incluye el texto).
+      const b = l.banda;
+      const hit = l.rot === 0
+        ? {x: b.x, y: Math.min(b.y, l.texto.y - ETIQ / 2), width: b.width, height: BANDA + ETIQ}
+        : {x: Math.min(b.x, l.texto.x - ETIQ / 2), y: b.y, width: BANDA + ETIQ, height: b.height};
+      g.appendChild(el('rect', hit, 'canto-hit'));
+      g.appendChild(el('rect', {...b, rx: 2}, 'canto-banda'));
+      const t = el('text', {x: l.texto.x, y: l.texto.y}, 'canto-lado-texto');
+      if (l.rot) t.setAttribute('transform', `rotate(${l.rot} ${l.texto.x} ${l.texto.y})`);
+      t.textContent = l.etiqueta;
+      g.appendChild(t);
+
+      const alternar = () => {
         pieza[l.campo] = !pieza[l.campo];
-        rect.classList.toggle('activo', pieza[l.campo]);
+        g.classList.toggle('activo', pieza[l.campo]);
+        g.setAttribute('aria-pressed', pieza[l.campo] ? 'true' : 'false');
         if (onCambio) onCambio();
-      });
-      svg.appendChild(rect);
+      };
+      g.addEventListener('click', alternar);
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); alternar(); } });
+      svg.appendChild(g);
     });
-    return svg;
+
+    const cont = document.createElement('div');
+    cont.appendChild(svg);
+    if (fueraDeEscala){
+      const aviso = document.createElement('div');
+      aviso.className = 'canto-aviso-escala';
+      aviso.textContent = 'Dibujo agrandado para que puedas tocar los lados (no está a escala).';
+      cont.appendChild(aviso);
+    }
+    return cont;
+  }
+
+  function textoBotonCantos(p){
+    const lados = nombresCantos(p);
+    return lados.length ? lados.join(' · ') : 'Seleccionar';
   }
 
   // ----- modal de cantos (desktop) -----
@@ -802,6 +933,9 @@
 
   function abrirModalCantos(pieza, onCerrar){
     piezaEnModal = pieza;
+    document.getElementById('cantoModalAyuda').textContent = (pieza.alto && pieza.ancho)
+      ? `Pieza de ${pieza.alto} × ${pieza.ancho} mm. Tocá cada lado para activar o desactivar el canto: L = lados de ${pieza.alto} mm, A = lados de ${pieza.ancho} mm.`
+      : 'Tocá cada lado de la pieza para activar o desactivar el canto.';
     cantoModalDiagrama.innerHTML = '';
     cantoModalDiagrama.appendChild(crearDiagramaCanto(pieza, () => {}));
     cantoModal.classList.add('abierto');
@@ -822,7 +956,33 @@
     return ['canto_1','canto_2','canto_3','canto_4'].filter(k => p[k]).length;
   }
 
+  // Select de material de una pieza: "Material principal" (= el del paso 1)
+  // o cualquier otro material disponible.
+  function crearSelectMaterial(p, clase){
+    const sel = document.createElement('select');
+    if (clase) sel.className = clase;
+    const principal = materialPorClave(materialSelect.value);
+    const optP = document.createElement('option');
+    optP.value = '';
+    optP.textContent = principal ? `Principal (${principal.nombre})` : 'Material principal';
+    sel.appendChild(optP);
+    materiales.forEach(m => {
+      const clave = claveMaterial(m);
+      if (clave === materialSelect.value) return; // ya es el principal
+      const opt = document.createElement('option');
+      opt.value = clave; opt.textContent = m.nombre;
+      sel.appendChild(opt);
+    });
+    sel.value = (p.materialClave && p.materialClave !== materialSelect.value) ? p.materialClave : '';
+    sel.addEventListener('change', () => { p.materialClave = sel.value; actualizarResumenYWhatsapp(); });
+    return sel;
+  }
+
   function renderPiezas(){
+    const conColumnaMaterial = hayVariosMateriales();
+    document.getElementById('piezasDesktop').classList.toggle('piezas-sin-material', !conColumnaMaterial);
+    document.getElementById('ayudaMaterialPieza').hidden = !conColumnaMaterial;
+
     // ---- tabla desktop ----
     cortesBodyDesktop.innerHTML = '';
     piezas.forEach((p, i) => {
@@ -857,15 +1017,19 @@
       const btnCantos = document.createElement('button');
       btnCantos.type = 'button';
       btnCantos.className = 'btn-cantos' + (contarCantos(p) > 0 ? ' con-canto' : '');
-      btnCantos.textContent = contarCantos(p) > 0 ? `${contarCantos(p)} lado(s)` : 'Seleccionar';
+      btnCantos.textContent = textoBotonCantos(p);
       btnCantos.addEventListener('click', () => {
         abrirModalCantos(p, () => {
-          btnCantos.textContent = contarCantos(p) > 0 ? `${contarCantos(p)} lado(s)` : 'Seleccionar';
+          btnCantos.textContent = textoBotonCantos(p);
           btnCantos.classList.toggle('con-canto', contarCantos(p) > 0);
           actualizarResumenYWhatsapp();
         });
       });
       tdCantos.appendChild(btnCantos);
+
+      const tdMaterial = document.createElement('td');
+      tdMaterial.className = 'col-material';
+      if (conColumnaMaterial) tdMaterial.appendChild(crearSelectMaterial(p, 'sel-material-pieza'));
 
       const tdAcciones = document.createElement('td');
       const divAcciones = document.createElement('div');
@@ -881,7 +1045,8 @@
       tdAcciones.appendChild(divAcciones);
 
       tr.appendChild(tdDesc); tr.appendChild(tdCant); tr.appendChild(tdAlto);
-      tr.appendChild(tdAncho); tr.appendChild(tdCantos); tr.appendChild(tdAcciones);
+      tr.appendChild(tdAncho); tr.appendChild(tdCantos); tr.appendChild(tdMaterial); tr.appendChild(tdAcciones);
+      tr.dataset.indice = i;
       cortesBodyDesktop.appendChild(tr);
     });
 
@@ -928,21 +1093,36 @@
       const colAlto = document.createElement('div');
       colAlto.innerHTML = '<label style="font-weight:400;font-size:12px;color:#777;">Largo (mm)</label>';
       const inputAlto = document.createElement('input'); inputAlto.type = 'number'; inputAlto.min = 0; inputAlto.value = p.alto;
-      inputAlto.addEventListener('input', () => { p.alto = Number(inputAlto.value) || 0; actualizarResumenYWhatsapp(); });
+      inputAlto.addEventListener('input', () => { p.alto = Number(inputAlto.value) || 0; redibujarCanto(); actualizarResumenYWhatsapp(); });
       colAlto.appendChild(inputAlto);
       const colAncho = document.createElement('div');
       colAncho.innerHTML = '<label style="font-weight:400;font-size:12px;color:#777;">Ancho (mm)</label>';
       const inputAncho = document.createElement('input'); inputAncho.type = 'number'; inputAncho.min = 0; inputAncho.value = p.ancho;
-      inputAncho.addEventListener('input', () => { p.ancho = Number(inputAncho.value) || 0; actualizarResumenYWhatsapp(); });
+      inputAncho.addEventListener('input', () => { p.ancho = Number(inputAncho.value) || 0; redibujarCanto(); actualizarResumenYWhatsapp(); });
       colAncho.appendChild(inputAncho);
       gridMedidas.appendChild(colAlto); gridMedidas.appendChild(colAncho);
       campoMedidas.appendChild(gridMedidas);
       card.appendChild(campoMedidas);
 
+      if (conColumnaMaterial){
+        const campoMaterial = document.createElement('div');
+        campoMaterial.className = 'field';
+        campoMaterial.innerHTML = '<label>Material</label>';
+        campoMaterial.appendChild(crearSelectMaterial(p));
+        card.appendChild(campoMaterial);
+      }
+
       const campoCanto = document.createElement('div');
       campoCanto.className = 'canto-widget';
       campoCanto.innerHTML = '<label class="canto-widget-label">Canto (tocá los lados que necesitás)</label>';
-      campoCanto.appendChild(crearDiagramaCanto(p, actualizarResumenYWhatsapp));
+      const diagramaCont = document.createElement('div');
+      campoCanto.appendChild(diagramaCont);
+      // Se redibuja al cambiar largo/ancho, para que la forma acompañe la medida.
+      function redibujarCanto(){
+        diagramaCont.innerHTML = '';
+        diagramaCont.appendChild(crearDiagramaCanto(p, actualizarResumenYWhatsapp));
+      }
+      redibujarCanto();
       card.appendChild(campoCanto);
 
       const acciones = document.createElement('div');
@@ -1027,29 +1207,58 @@
     }
   });
 
-  // ----- pegar desde Excel (tabla desktop) -----
-  const CAMPOS_PEGADO = ['descripcion','cantidad','alto','ancho'];
+  // ----- pegar un listado -----
+  // Mismo parser que el panel interno (static/panel_lineas.js): filas de
+  // Excel (Descripción, Cantidad, Largo, Ancho[, L1, L2, A1, A2]) o texto
+  // libre tipo "2 laterales 700x550"; ignora encabezados y acepta "1.830".
+  function piezaDesdeListado(l){
+    return {...nuevaPieza(), descripcion: l.descripcion, cantidad: l.cantidad, alto: l.alto, ancho: l.ancho,
+            canto_1: l.canto_1, canto_2: l.canto_2, canto_3: l.canto_3, canto_4: l.canto_4};
+  }
+  function quitarPiezasVacias(){
+    for (let i = piezas.length - 1; i >= 0; i--) if (!piezaTieneContenido(piezas[i])) piezas.splice(i, 1);
+  }
+
+  // Ctrl+V de varias filas en cualquier celda de la tabla (desktop):
+  // reemplaza desde esa fila hacia abajo, como en Excel.
   cortesBodyDesktop.addEventListener('paste', (e) => {
     const texto = (e.clipboardData || window.clipboardData).getData('text');
-    if (!texto || (!texto.includes('\t') && !texto.includes('\n'))) return;
+    if (!texto || (!texto.includes('\t') && !texto.trim().includes('\n'))) return;
+    const leidas = PanelLineas.parsearListado(texto);
+    if (!leidas.length) return;
     e.preventDefault();
 
     const filaOrigen = e.target.closest('tr');
-    const filasEl = Array.from(cortesBodyDesktop.children);
-    let filaIdx = filaOrigen ? filasEl.indexOf(filaOrigen) : filasEl.length - 1;
-
-    const filasPegadas = texto.replace(/\r/g, '').split('\n').filter(f => f.trim() !== '');
-    filasPegadas.forEach((filaTexto, i) => {
-      const celdas = filaTexto.split('\t');
-      let pieza = piezas[filaIdx + i];
-      if (!pieza){ pieza = nuevaPieza(); piezas.push(pieza); }
-      celdas.forEach((valor, j) => {
-        const campo = CAMPOS_PEGADO[j];
-        if (!campo) return;
-        pieza[campo] = campo === 'descripcion' ? valor.trim() : (Number(valor) || 0);
-      });
+    const desde = filaOrigen ? Number(filaOrigen.dataset.indice) : piezas.length;
+    leidas.forEach((l, j) => {
+      const previa = piezas[desde + j];
+      const nueva = piezaDesdeListado(l);
+      if (previa){ nueva.materialClave = previa.materialClave; piezas[desde + j] = nueva; }
+      else piezas.push(nueva);
     });
     renderPiezas();
+    mostrarMensaje('msgPaso2', 'ok', `Se cargaron ${leidas.length} pieza(s) — revisalas antes de continuar.`);
+  });
+
+  // Cuadro "Pegar un listado" (sirve también en el celular).
+  const pegarListadoBox = document.getElementById('pegarListado');
+  const textoListado = document.getElementById('textoListado');
+  document.getElementById('btnPegarListado').addEventListener('click', () => {
+    pegarListadoBox.hidden = !pegarListadoBox.hidden;
+    if (!pegarListadoBox.hidden) textoListado.focus();
+  });
+  document.getElementById('btnAgregarListado').addEventListener('click', () => {
+    const leidas = PanelLineas.parsearListado(textoListado.value);
+    if (!leidas.length){
+      mostrarMensaje('msgPaso2', 'err', 'No reconocimos ninguna pieza. Escribí una pieza por línea con su largo y ancho, por ejemplo: "2 laterales 700x550".');
+      return;
+    }
+    quitarPiezasVacias();
+    leidas.forEach(l => piezas.push(piezaDesdeListado(l)));
+    renderPiezas();
+    textoListado.value = '';
+    pegarListadoBox.hidden = true;
+    mostrarMensaje('msgPaso2', 'ok', `Se agregaron ${leidas.length} pieza(s) del listado — revisalas antes de continuar.`);
   });
 
   document.getElementById('btnCalcularPlacas').addEventListener('click', async () => {
@@ -1066,100 +1275,165 @@
   // ---------------------------------------------------------------- paso 3: distribución
   const distribucionContenido = document.getElementById('distribucionContenido');
 
-  function medidaMaterialSeleccionado(){
-    const opt = materialSelect.options[materialSelect.selectedIndex];
-    if (!opt) return null;
-    const ancho = opt.dataset.ancho ? Number(opt.dataset.ancho) : null;
-    const largo = opt.dataset.largo ? Number(opt.dataset.largo) : null;
-    const materialId = opt.dataset.id ? Number(opt.dataset.id) : null;
-    const materialManualId = opt.dataset.manualId ? Number(opt.dataset.manualId) : null;
-    return {opt, ancho, largo, materialId, materialManualId};
+  function escaparHtml(t){
+    return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
 
-  async function calcularDistribucion(activas){
-    distribucion = null;
-    let ancho, largo, materialId = null, materialManualId = null, nombreMaterial;
-
-    if (conMaterial === 'si'){
-      const medida = medidaMaterialSeleccionado();
-      if (!medida || !medida.ancho || !medida.largo){
-        distribucionContenido.innerHTML = `<div class="aviso-info">No pudimos calcular la distribución para "${medida && medida.opt ? medida.opt.value : 'el material elegido'}" porque todavía no tiene la medida configurada. Igual podés continuar y ver el precio.</div>`;
-        return;
-      }
-      ancho = medida.ancho; largo = medida.largo;
-      materialId = medida.materialId; materialManualId = medida.materialManualId;
-      nombreMaterial = medida.opt.value;
-    } else {
-      ancho = Number(anchoPropioInput.value);
-      largo = Number(largoPropioInput.value);
-      if (!ancho || !largo){
-        distribucionContenido.innerHTML = `<div class="aviso-info">Ingresá el ancho y el largo de tu placa en el paso 1 para calcular la distribución.</div>`;
-        return;
-      }
-      nombreMaterial = 'Tu placa';
+  // Agrupa las piezas por material: el nesting se calcula por separado para
+  // cada uno (nunca se mezclan materiales en una misma placa). Si el cliente
+  // trae su placa, hay un solo grupo.
+  function gruposPorMaterial(activas){
+    if (conMaterial !== 'si'){
+      return [{clave: 'propia', nombre: 'Tu placa', material: null, cortes: activas,
+               ancho: Number(anchoPropioInput.value), largo: Number(largoPropioInput.value)}];
     }
+    const grupos = new Map();
+    activas.forEach(p => {
+      const clave = claveEfectiva(p);
+      if (!grupos.has(clave)){
+        const m = materialPorClave(clave);
+        grupos.set(clave, {
+          clave, material: m, nombre: m ? m.nombre : 'Material', cortes: [],
+          ancho: m && m.ancho ? Number(m.ancho) : null, largo: m && m.largo ? Number(m.largo) : null,
+        });
+      }
+      grupos.get(clave).cortes.push(p);
+    });
+    return Array.from(grupos.values());
+  }
 
-    distribucionContenido.innerHTML = `<div class="cargando">Calculando la mejor forma de aprovechar la placa…</div>`;
+  function cortesParaApi(cortes){
+    return cortes.map(p => ({
+      descripcion: p.descripcion, cantidad: p.cantidad, alto: p.alto, ancho: p.ancho,
+      canto_1: p.canto_1, canto_2: p.canto_2, canto_3: p.canto_3, canto_4: p.canto_4, rotar: p.rotar,
+    }));
+  }
+
+  async function calcularGrupo(g){
+    if (!g.ancho || !g.largo){
+      return {...g, resultado: null, aviso: conMaterial === 'si'
+        ? `Todavía no tenemos cargada la medida de placa de "${g.nombre}", así que no podemos mostrar su distribución. Igual podés continuar y ver el precio.`
+        : 'Ingresá el ancho y el largo de tu placa en el paso 1 para calcular la distribución.'};
+    }
     try{
       const res = await fetch('/distribucion', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          cortes: activas, ancho_placa: ancho, largo_placa: largo,
-          material_id: materialId, material_manual_id: materialManualId,
+          cortes: cortesParaApi(g.cortes), ancho_placa: g.ancho, largo_placa: g.largo,
+          material_id: g.material && g.material.id != null ? g.material.id : null,
+          material_manual_id: g.material && g.material.manual_id != null ? g.material.manual_id : null,
         }),
       });
       const datos = await res.json().catch(() => null);
       if (!res.ok) throw new Error((datos && datos.detail) || 'error');
-      distribucion = datos;
-      renderDistribucion(nombreMaterial);
+      return {...g, resultado: datos, aviso: null};
     }catch(err){
       const motivo = err && err.message && err.message !== 'error' ? ` (${err.message})` : '';
-      distribucionContenido.innerHTML = `<div class="aviso-info">No pudimos calcular la distribución en este momento${motivo}. Igual podés continuar y ver el precio.</div>`;
+      return {...g, resultado: null, aviso: `No pudimos calcular la distribución de "${g.nombre}" en este momento${motivo}. Igual podés continuar y ver el precio.`};
     }
   }
 
-  function renderDistribucion(nombreMaterial){
-    let html = '';
-    html += `<div class="placas-necesarias">Necesitás ${distribucion.num_placas} placa${distribucion.num_placas === 1 ? '' : 's'}</div>`;
-    html += `<div class="placas-necesarias-sub">Así distribuimos tus piezas para aprovechar mejor el material. Las piezas del mismo tamaño comparten color.</div>`;
-    html += `<div class="placas-grid" id="placasGrid"></div>`;
+  async function calcularDistribucion(activas){
+    distribuciones = [];
+    distribucionContenido.innerHTML = `<div class="cargando">Calculando la mejor forma de aprovechar las placas…</div>`;
+    distribuciones = await Promise.all(gruposPorMaterial(activas).map(calcularGrupo));
+    renderDistribucion();
+  }
 
-    const totalPiezas = distribucion.total_piezas;
-    html += `<div class="resumen-card">
-      <div class="resumen-card-titulo">Resumen</div>
-      <div class="resumen-card-filas">
-        <div><div class="r-label">Material</div><div class="r-valor">${nombreMaterial}</div></div>
-        <div><div class="r-label">Placas necesarias</div><div class="r-valor">${distribucion.num_placas}</div></div>
-        <div><div class="r-label">Piezas</div><div class="r-valor">${totalPiezas}</div></div>
-        <div><div class="r-label">Aprovechamiento</div><div class="r-valor">${distribucion.aprovechamiento}%</div></div>
-        <div><div class="r-label">Metros lineales de corte</div><div class="r-valor">${distribucion.metros_corte} m</div></div>
-        <div><div class="r-label">Metros de canto</div><div class="r-valor">${distribucion.metros_canto} m</div></div>
-      </div>
-    </div>`;
-    html += `<div class="confirmar-distribucion-nota">Revisá que las piezas y medidas sean correctas antes de continuar.</div>`;
+  function plural(n, s, p){ return `${n} ${n === 1 ? s : (p || s + 's')}`; }
+
+  function renderDistribucion(){
+    const conResultado = distribuciones.filter(d => d.resultado);
+    const varios = distribuciones.length > 1;
+    let html = '';
+
+    if (conResultado.length){
+      const totalPlacas = conResultado.reduce((a, d) => a + d.resultado.num_placas, 0);
+      html += `<div class="placas-necesarias">Necesitás ${plural(totalPlacas, 'placa')}</div>`;
+      if (varios){
+        html += `<div class="placas-necesarias-sub" style="margin-bottom:6px;">${conResultado.map(d =>
+          `${plural(d.resultado.num_placas, 'placa')} de ${escaparHtml(d.nombre)}`).join(' + ')}</div>`;
+      }
+      html += `<div class="placas-necesarias-sub">Así distribuimos tus piezas para aprovechar mejor el material. Las piezas del mismo tamaño comparten color. Tocá una placa para agrandarla o descargarla.</div>`;
+    }
+
+    distribuciones.forEach((d, gi) => {
+      html += `<div class="material-seccion">`;
+      if (varios || conMaterial === 'si'){
+        html += `<div class="material-seccion-titulo">${escaparHtml(d.nombre)}</div>`;
+        const piezasGrupo = d.cortes.reduce((a, p) => a + Number(p.cantidad || 0), 0);
+        html += `<div class="material-seccion-sub">${plural(piezasGrupo, 'pieza')}${d.resultado ? ` · ${plural(d.resultado.num_placas, 'placa')} · aprovechamiento ${d.resultado.aprovechamiento}%` : ''}</div>`;
+      }
+      if (d.aviso) html += `<div class="aviso-info">${escaparHtml(d.aviso)}</div>`;
+      if (d.resultado) html += `<div class="placas-grid" data-grupo="${gi}"></div>`;
+      html += `</div>`;
+    });
+
+    if (conResultado.length){
+      const placas = conResultado.flatMap(d => d.resultado.placas);
+      const area = placas.reduce((a, p) => a + p.ancho * p.largo, 0);
+      const aprov = area ? (placas.reduce((a, p) => a + p.ancho * p.largo * p.aprovechamiento, 0) / area).toFixed(1) : 0;
+      const suma = (k) => Number(conResultado.reduce((a, d) => a + d.resultado[k], 0).toFixed(2));
+      html += `<div class="resumen-card">
+        <div class="resumen-card-titulo">Resumen</div>
+        <div class="resumen-card-filas">
+          <div><div class="r-label">${varios ? 'Materiales' : 'Material'}</div><div class="r-valor">${distribuciones.map(d => escaparHtml(d.nombre)).join(' + ')}</div></div>
+          <div><div class="r-label">Placas necesarias</div><div class="r-valor">${suma('num_placas')}</div></div>
+          <div><div class="r-label">Piezas</div><div class="r-valor">${suma('total_piezas')}</div></div>
+          <div><div class="r-label">Aprovechamiento</div><div class="r-valor">${aprov}%</div></div>
+          <div><div class="r-label">Metros lineales de corte</div><div class="r-valor">${suma('metros_corte')} m</div></div>
+          <div><div class="r-label">Metros de canto</div><div class="r-valor">${suma('metros_canto')} m</div></div>
+        </div>
+      </div>`;
+      html += `<div class="confirmar-distribucion-nota">Revisá que las piezas y medidas sean correctas antes de continuar.</div>`;
+    }
 
     distribucionContenido.innerHTML = html;
 
-    const grid = document.getElementById('placasGrid');
-    distribucion.placas.forEach((placa, i) => {
-      const card = document.createElement('div');
-      card.className = 'placa-card';
-      card.innerHTML = `
-        <div class="placa-card-titulo">Placa ${i + 1} de ${distribucion.num_placas}</div>
-        <div class="placa-card-material">${nombreMaterial} · ${placa.ancho} × ${placa.largo} mm</div>
-        <div class="placa-svg-wrap"><img src="data:image/png;base64,${placa.imagen_base64}" style="width:100%;display:block;"></div>
-      `;
+    distribuciones.forEach((d, gi) => {
+      if (!d.resultado) return;
+      const grid = distribucionContenido.querySelector(`.placas-grid[data-grupo="${gi}"]`);
+      const total = d.resultado.num_placas;
+      d.resultado.placas.forEach((placa, i) => {
+        const titulo = `${d.nombre} · Placa ${i + 1} de ${total} · ${placa.ancho} × ${placa.largo} mm`;
+        const card = document.createElement('div');
+        card.className = 'placa-card';
+        card.innerHTML = `
+          <div class="placa-card-titulo">Placa ${i + 1} de ${total}</div>
+          <div class="placa-card-material">${escaparHtml(d.nombre)} · ${placa.ancho} × ${placa.largo} mm</div>
+          <div class="placa-svg-wrap">
+            <img class="placa-ampliable" src="data:image/png;base64,${placa.imagen_base64}" alt="" style="width:100%;display:block;">
+            <span class="placa-zoom-hint">🔍 Ampliar</span>
+          </div>
+        `;
+        const img = card.querySelector('img');
+        img.alt = titulo;
+        img.dataset.titulo = titulo;
+        img.dataset.archivo = `clever-cnc-${d.nombre}-placa-${i + 1}`;
 
-      const info = document.createElement('div');
-      info.className = 'placa-info';
-      info.innerHTML = `
-        <span><b>${placa.piezas}</b> piezas</span>
-        <span>Aprovechamiento: <b>${placa.aprovechamiento}%</b></span>
-        <span>Sobrante: <b>${placa.sobrante}%</b></span>
-      `;
-      card.appendChild(info);
-      grid.appendChild(card);
+        const info = document.createElement('div');
+        info.className = 'placa-info';
+        info.innerHTML = `
+          <span><b>${placa.piezas}</b> piezas</span>
+          <span>Aprovechamiento: <b>${placa.aprovechamiento}%</b></span>
+          <span>Sobrante: <b>${placa.sobrante}%</b></span>
+        `;
+        card.appendChild(info);
+
+        const acciones = document.createElement('div');
+        acciones.className = 'placa-acciones';
+        const btnVer = document.createElement('button');
+        btnVer.type = 'button'; btnVer.textContent = '🔍 Agrandar';
+        btnVer.addEventListener('click', () => VisorPlacas.abrir(img));
+        const btnBajar = document.createElement('button');
+        btnBajar.type = 'button'; btnBajar.textContent = '⬇ Descargar JPG';
+        btnBajar.addEventListener('click', () => VisorPlacas.descargarJpg(img));
+        acciones.appendChild(btnVer); acciones.appendChild(btnBajar);
+        card.appendChild(acciones);
+
+        grid.appendChild(card);
+      });
     });
   }
 
@@ -1185,28 +1459,29 @@
   function renderPresupuesto(){
     const activas = piezasConContenido();
     const totalPiezasUnidades = activas.reduce((acc, p) => acc + Number(p.cantidad), 0);
-    const metrosCorte = distribucion ? distribucion.metros_corte : Number(metrosCorteLocal(activas).toFixed(2));
-    const metrosCanto = distribucion ? distribucion.metros_canto : Number(metrosCantoLocal(activas).toFixed(2));
-    const numPlacas = distribucion ? distribucion.num_placas : null;
+    // Si se volvió del paso 2 sin recalcular, se agrupa de nuevo sin distribución.
+    const grupos = distribuciones.length ? distribuciones : gruposPorMaterial(activas).map(g => ({...g, resultado: null}));
 
-    const medida = conMaterial === 'si' ? medidaMaterialSeleccionado() : null;
-    const nombreMaterial = conMaterial === 'si' && medida ? medida.opt.value : null;
-    const precioMaterialUnit = conMaterial === 'si' && medida && medida.opt.dataset.precio ? Number(medida.opt.dataset.precio) : null;
-
+    let metrosCorte = 0, metrosCanto = 0, numPlacas = 0, placasCompletas = true;
     const filas = [];
     let total = 0;
 
-    if (nombreMaterial){
-      let resumenTxt = nombreMaterial;
-      if (numPlacas != null) resumenTxt += ` — ${totalPiezasUnidades} piezas, ${numPlacas} placa${numPlacas === 1 ? '' : 's'}`;
-      presupuestoContenido.dataset.resumenMaterial = resumenTxt;
-    }
+    grupos.forEach(g => {
+      metrosCorte += g.resultado ? g.resultado.metros_corte : metrosCorteLocal(g.cortes);
+      metrosCanto += g.resultado ? g.resultado.metros_canto : metrosCantoLocal(g.cortes);
+      if (g.resultado) numPlacas += g.resultado.num_placas; else placasCompletas = false;
 
-    if (precioMaterialUnit != null && numPlacas != null && numPlacas > 0){
-      const subtotalMaterial = precioMaterialUnit * numPlacas;
-      total += subtotalMaterial;
-      filas.push(['Material', subtotalMaterial]);
-    }
+      const precio = g.material && g.material.precio != null ? Number(g.material.precio) : null;
+      if (precio != null && g.resultado && g.resultado.num_placas > 0){
+        const subtotal = precio * g.resultado.num_placas;
+        total += subtotal;
+        filas.push([`${g.nombre} (${plural(g.resultado.num_placas, 'placa')})`, subtotal]);
+      }
+    });
+    metrosCorte = Number(metrosCorte.toFixed(2));
+    metrosCanto = Number(metrosCanto.toFixed(2));
+    if (!grupos.some(g => g.resultado)) numPlacas = null;
+
     if (precios.corte != null && metrosCorte > 0){
       const subtotalCorte = precios.corte * metrosCorte;
       total += subtotalCorte;
@@ -1218,12 +1493,13 @@
       filas.push(['Pegado de canto', subtotalCanto]);
     }
 
-    ultimoCalculo = {totalPiezasUnidades, metrosCorte, metrosCanto, numPlacas, nombreMaterial, total};
+    const nombresMateriales = conMaterial === 'si' ? grupos.map(g => g.nombre).join(' + ') : null;
+    ultimoCalculo = {totalPiezasUnidades, metrosCorte, metrosCanto, numPlacas, nombreMaterial: nombresMateriales, total};
 
     let html = `<div class="resumen-linea">`;
-    if (nombreMaterial) html += `<span>${nombreMaterial}</span>`;
+    if (nombresMateriales) html += `<span>${escaparHtml(nombresMateriales)}</span>`;
     html += `<span>${totalPiezasUnidades}</span> pieza${totalPiezasUnidades === 1 ? '' : 's'}`;
-    if (numPlacas != null) html += ` &nbsp;·&nbsp; <span>${numPlacas}</span> placa${numPlacas === 1 ? '' : 's'}`;
+    if (numPlacas != null) html += ` &nbsp;·&nbsp; <span>${numPlacas}${placasCompletas ? '' : '+'}</span> placa${numPlacas === 1 ? '' : 's'}`;
     html += ` &nbsp;·&nbsp; <span>${metrosCorte}</span> m de corte`;
     if (metrosCanto > 0) html += ` &nbsp;·&nbsp; <span>${metrosCanto}</span> m de canto`;
     html += `</div>`;
@@ -1236,7 +1512,7 @@
     if (filas.length > 0){
       html += `<table class="desglose"><tbody>`;
       filas.forEach(([nombre, monto]) => {
-        html += `<tr><td>${nombre}</td><td>${formatoARS.format(monto)}</td></tr>`;
+        html += `<tr><td>${escaparHtml(nombre)}</td><td>${formatoARS.format(monto)}</td></tr>`;
       });
       html += `<tr class="fila-total"><td>TOTAL</td><td>${formatoARS.format(total)}</td></tr>`;
       html += `</tbody></table>`;
@@ -1252,20 +1528,31 @@
   // ---------------------------------------------------------------- confirmar pedido
   function recolectarDatos(){
     const activas = piezasConContenido();
-    const medida = conMaterial === 'si' ? medidaMaterialSeleccionado() : null;
+    const principal = conMaterial === 'si' ? materialPorClave(materialSelect.value) : null;
     const datos = {
       contacto: document.getElementById('contacto').value.trim(),
       telefono: document.getElementById('telefono').value.trim(),
       email: document.getElementById('email').value.trim() || null,
       fecha: null,
       con_material: conMaterial === 'si',
-      material: conMaterial === 'si' ? materialSelect.value : null,
-      material_id: (conMaterial === 'si' && medida && medida.opt.dataset.id) ? Number(medida.opt.dataset.id) : null,
-      material_manual_id: (conMaterial === 'si' && medida && medida.opt.dataset.manualId) ? Number(medida.opt.dataset.manualId) : null,
-      cortes: activas.map(p => ({
-        descripcion: p.descripcion, cantidad: p.cantidad, alto: p.alto, ancho: p.ancho,
-        canto_1: p.canto_1, canto_2: p.canto_2, canto_3: p.canto_3, canto_4: p.canto_4, rotar: p.rotar,
-      })),
+      material: principal ? principal.nombre : null,
+      material_id: principal && principal.id != null ? Number(principal.id) : null,
+      material_manual_id: principal && principal.manual_id != null ? Number(principal.manual_id) : null,
+      cortes: activas.map(p => {
+        const c = {
+          descripcion: p.descripcion, cantidad: p.cantidad, alto: p.alto, ancho: p.ancho,
+          canto_1: p.canto_1, canto_2: p.canto_2, canto_3: p.canto_3, canto_4: p.canto_4, rotar: p.rotar,
+        };
+        // Material propio sólo si es distinto del principal.
+        const clave = claveEfectiva(p);
+        const propio = conMaterial === 'si' && clave !== materialSelect.value ? materialPorClave(clave) : null;
+        if (propio){
+          c.material = propio.nombre;
+          c.material_id = propio.id != null ? Number(propio.id) : null;
+          c.material_manual_id = propio.manual_id != null ? Number(propio.manual_id) : null;
+        }
+        return c;
+      }),
     };
     datos[HONEYPOT_FIELD] = document.getElementById('hpField').value;
     return datos;
@@ -1279,8 +1566,10 @@
     txt += datos.con_material ? `Placa: ${datos.material}\n` : `Placa: la trae el cliente\n`;
     txt += `\nCortes:\n`;
     datos.cortes.forEach((c, i) => {
-      const cantos = Object.keys(ETIQUETAS_LADO).filter(k => c[k]).map(k => ETIQUETAS_LADO[k]).join(', ') || '-';
-      txt += `${i + 1}) ${c.descripcion || 'sin descripción'} — cant: ${c.cantidad}, ${c.alto}x${c.ancho} mm, cantos: ${cantos}\n`;
+      const cantos = nombresCantos(c).join(', ') || '-';
+      txt += `${i + 1}) ${c.descripcion || 'sin descripción'} — cant: ${c.cantidad}, ${c.alto}x${c.ancho} mm, cantos: ${cantos}`;
+      if (c.material) txt += `, material: ${c.material}`;
+      txt += `\n`;
     });
     if (pedidoUrl) txt += `\nVer mi pedido: ${pedidoUrl}\n`;
     return txt;

@@ -96,6 +96,19 @@ CREATE TABLE IF NOT EXISTS planos_generados (
 """
 
 
+SCHEMA_EMPRESA = """
+CREATE TABLE IF NOT EXISTS empresa (
+    id INTEGER PRIMARY KEY DEFAULT 1,
+    nombre TEXT,
+    telefono TEXT,
+    direccion TEXT,
+    logo BYTEA,
+    logo_actualizado_en TIMESTAMPTZ,
+    CONSTRAINT empresa_una_fila CHECK (id = 1)
+);
+"""
+
+
 async def get_pool() -> asyncpg.Pool:
     global _pool
     if _pool is None:
@@ -112,6 +125,8 @@ async def init_db():
         await con.execute(SCHEMA_MATERIALES_MANUALES)
         await con.execute(SCHEMA_CONFIGURACION_MAQUINA)
         await con.execute(SCHEMA_PLANOS_GENERADOS)
+        await con.execute(SCHEMA_EMPRESA)
+        await con.execute("INSERT INTO empresa (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
         for columna in (
             "odoo_pedido_id INTEGER",
             "odoo_pedido_nombre TEXT",
@@ -121,6 +136,9 @@ async def init_db():
             "espesor_canto_mm NUMERIC",
         ):
             await con.execute(f"ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS {columna}")
+        # Material por pieza (NULL = el material principal de la solicitud).
+        for columna in ("material TEXT", "material_id INTEGER", "material_manual_id INTEGER"):
+            await con.execute(f"ALTER TABLE lineas_corte ADD COLUMN IF NOT EXISTS {columna}")
         await con.execute(
             "ALTER TABLE medidas_material ADD COLUMN IF NOT EXISTS habilitado INTEGER NOT NULL DEFAULT 1"
         )
@@ -152,6 +170,18 @@ def _rows_a_dicts(rows):
     return [dict(r) for r in rows]
 
 
+async def _insertar_linea(con, solicitud_id: int, c) -> None:
+    await con.execute(
+        """INSERT INTO lineas_corte
+           (solicitud_id, descripcion, cantidad, alto, ancho, canto_1, canto_2, canto_3, canto_4, rotar,
+            material, material_id, material_manual_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)""",
+        solicitud_id, c.descripcion, c.cantidad, c.alto, c.ancho,
+        int(c.canto_1), int(c.canto_2), int(c.canto_3), int(c.canto_4), int(c.rotar),
+        c.material or None, c.material_id, c.material_manual_id,
+    )
+
+
 async def crear_solicitud(datos) -> int:
     pool = await get_pool()
     async with pool.acquire() as con, con.transaction():
@@ -164,13 +194,7 @@ async def crear_solicitud(datos) -> int:
             int(datos.con_material), datos.material, datos.material_id, datos.material_manual_id,
         )
         for c in datos.cortes:
-            await con.execute(
-                """INSERT INTO lineas_corte
-                   (solicitud_id, descripcion, cantidad, alto, ancho, canto_1, canto_2, canto_3, canto_4, rotar)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)""",
-                solicitud_id, c.descripcion, c.cantidad, c.alto, c.ancho,
-                int(c.canto_1), int(c.canto_2), int(c.canto_3), int(c.canto_4), int(c.rotar),
-            )
+            await _insertar_linea(con, solicitud_id, c)
     return solicitud_id
 
 
@@ -233,13 +257,7 @@ async def actualizar_solicitud(solicitud_id: int, datos):
         if datos.cortes is not None:
             await con.execute("DELETE FROM lineas_corte WHERE solicitud_id = $1", solicitud_id)
             for c in datos.cortes:
-                await con.execute(
-                    """INSERT INTO lineas_corte
-                       (solicitud_id, descripcion, cantidad, alto, ancho, canto_1, canto_2, canto_3, canto_4, rotar)
-                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)""",
-                    solicitud_id, c.descripcion, c.cantidad, c.alto, c.ancho,
-                    int(c.canto_1), int(c.canto_2), int(c.canto_3), int(c.canto_4), int(c.rotar),
-                )
+                await _insertar_linea(con, solicitud_id, c)
 
 
 async def confirmar_solicitud(solicitud_id: int):
@@ -415,3 +433,40 @@ async def obtener_plano_archivos(solicitud_id: int) -> dict | None:
         "SELECT dxf_zip, pdf, etiquetas_pdf FROM planos_generados WHERE solicitud_id = $1", solicitud_id
     )
     return dict(fila) if fila else None
+
+
+async def obtener_empresa() -> dict:
+    """Datos de la empresa (nombre, teléfono, dirección) para el encabezado
+    del PDF y la barra lateral. `tiene_logo` dice si hay logo cargado; el
+    logo en sí se trae aparte con obtener_logo_empresa (no hace falta
+    cargar los bytes en cada página)."""
+    pool = await get_pool()
+    fila = await pool.fetchrow(
+        """SELECT nombre, telefono, direccion, logo IS NOT NULL AS tiene_logo, logo_actualizado_en
+           FROM empresa WHERE id = 1"""
+    )
+    return dict(fila) if fila else {
+        "nombre": None, "telefono": None, "direccion": None, "tiene_logo": False, "logo_actualizado_en": None,
+    }
+
+
+async def obtener_logo_empresa() -> bytes | None:
+    pool = await get_pool()
+    return await pool.fetchval("SELECT logo FROM empresa WHERE id = 1")
+
+
+async def guardar_datos_empresa(nombre: str | None, telefono: str | None, direccion: str | None) -> None:
+    pool = await get_pool()
+    await pool.execute(
+        "UPDATE empresa SET nombre = $1, telefono = $2, direccion = $3 WHERE id = 1",
+        nombre, telefono, direccion,
+    )
+
+
+async def guardar_logo_empresa(logo_png: bytes | None) -> None:
+    """Guarda (o borra, con None) el logo, ya normalizado a PNG."""
+    pool = await get_pool()
+    await pool.execute(
+        "UPDATE empresa SET logo = $1, logo_actualizado_en = CASE WHEN $1::bytea IS NULL THEN NULL ELSE now() END WHERE id = 1",
+        logo_png,
+    )

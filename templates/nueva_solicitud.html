@@ -34,21 +34,9 @@
 <div class="card shadow mb-4">
   <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Piezas</h6></div>
   <div class="card-body">
-    <button type="button" class="btn btn-outline-secondary btn-sm mr-2 mb-2" id="btnCargarFoto" onclick="document.getElementById('fotoInput').click()">Cargar piezas desde foto</button>
-    <input type="file" id="fotoInput" accept="image/*" hidden onchange="cargarDesdeFoto(this)">
-    <button type="button" class="btn btn-outline-secondary btn-sm mb-2" onclick="agregarLinea({})">+ Agregar fila</button>
-    <p class="text-muted small">Subí la foto que te mandó el cliente (no se guarda, solo se usa para leer las medidas) o cargá las piezas a mano.</p>
-    <div class="table-responsive">
-      <table class="table table-bordered table-sm" id="tablaLineas">
-        <thead>
-          <tr class="text-center">
-            <th>Descripción</th><th>Cant.</th><th>Largo</th><th>Ancho</th>
-            <th>L1</th><th>L2</th><th>A1</th><th>A2</th><th>Rotar</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-    </div>
+    <p class="text-muted small">Subí la foto que te mandó el cliente (no se guarda, solo se usa para leer las medidas), pegá el listado o cargá las piezas a mano. En "Material" dejá <em>Principal</em> o elegí otro para las piezas que van en un material distinto (ej. el fondo).</p>
+    {% set bloqueada = false %}
+    {% include "_tabla_lineas.html" %}
   </div>
 </div>
 
@@ -56,7 +44,7 @@
   <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Material</h6></div>
   <div class="card-body">
     <div class="form-group col-md-6 px-0" id="materialField">
-      <label for="material">Placa</label>
+      <label for="material">Placa principal</label>
       <select class="form-control" id="material">
         {% if materiales %}
         <optgroup label="Odoo">
@@ -82,11 +70,20 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/panel_lineas.js"></script>
 <script>
+const tablaLineas = PanelLineas.crear({
+  tbody: document.querySelector('#tablaLineas tbody'),
+  opciones: {{ opciones_material | tojson }},
+  lineas: [{}],
+  onPegado: (n) => mostrarMensaje('ok', `Se cargaron ${n} pieza(s) pegadas — revisalas antes de crear la solicitud.`),
+});
+
 const conMaterialCheck = document.getElementById('conMaterial');
 const materialField = document.getElementById('materialField');
 function actualizarVisibilidadMaterial(){
   materialField.style.display = conMaterialCheck.checked ? '' : 'none';
+  tablaLineas.mostrarMaterial(conMaterialCheck.checked);
 }
 conMaterialCheck.addEventListener('change', actualizarVisibilidadMaterial);
 actualizarVisibilidadMaterial();
@@ -98,45 +95,15 @@ function mostrarMensaje(tipo, texto){
   box.textContent = texto;
 }
 
-function agregarLinea(p){
-  const tbody = document.querySelector('#tablaLineas tbody');
-  const tr = document.createElement('tr');
-  tr.setAttribute('data-linea', '');
-
-  const campoTexto = (clase, valor) => {
-    const td = document.createElement('td');
-    const inp = document.createElement('input');
-    inp.type = 'text'; inp.className = 'form-control form-control-sm ' + clase; inp.value = valor || '';
-    td.appendChild(inp);
-    return td;
-  };
-  const campoNumero = (clase, valor, ancho) => {
-    const td = document.createElement('td');
-    const inp = document.createElement('input');
-    inp.type = 'number'; inp.className = 'form-control form-control-sm ' + clase; inp.value = valor || 0; inp.style.width = ancho;
-    td.appendChild(inp);
-    return td;
-  };
-  const campoCheckbox = (clase, marcado) => {
-    const td = document.createElement('td');
-    td.className = 'text-center';
-    const inp = document.createElement('input');
-    inp.type = 'checkbox'; inp.className = clase; inp.checked = !!marcado;
-    td.appendChild(inp);
-    return td;
-  };
-
-  tr.appendChild(campoTexto('l-descripcion', p.descripcion));
-  tr.appendChild(campoNumero('l-cantidad', p.cantidad || 1, '60px'));
-  tr.appendChild(campoNumero('l-alto', p.alto || 0, '70px'));
-  tr.appendChild(campoNumero('l-ancho', p.ancho || 0, '70px'));
-  tr.appendChild(campoCheckbox('l-canto1', p.canto_1));
-  tr.appendChild(campoCheckbox('l-canto2', p.canto_2));
-  tr.appendChild(campoCheckbox('l-canto3', p.canto_3));
-  tr.appendChild(campoCheckbox('l-canto4', p.canto_4));
-  tr.appendChild(campoCheckbox('l-rotar', true));
-
-  tbody.appendChild(tr);
+function agregarListadoPegado(){
+  const area = document.getElementById('textoListado');
+  const n = tablaLineas.pegarTexto(area.value);
+  if (!n){
+    mostrarMensaje('err', 'No se reconoció ninguna pieza. Cada línea tiene que tener al menos largo y ancho (ej. "2 laterales 700x550").');
+    return;
+  }
+  area.value = '';
+  mostrarMensaje('ok', `Se agregaron ${n} pieza(s) del listado — revisalas antes de crear la solicitud.`);
 }
 
 async function cargarDesdeFoto(input){
@@ -161,7 +128,7 @@ async function cargarDesdeFoto(input){
       mostrarMensaje('err', 'No se encontraron piezas reconocibles en la foto.');
       return;
     }
-    data.piezas.forEach(agregarLinea);
+    tablaLineas.agregarVarias(data.piezas);
     mostrarMensaje('ok', `Se agregaron ${data.piezas.length} pieza(s) desde la foto — revisalas antes de crear la solicitud.`);
   }catch(err){
     mostrarMensaje('err', err.message || 'No se pudo extraer la info de la imagen.');
@@ -172,20 +139,6 @@ async function cargarDesdeFoto(input){
   }
 }
 
-function recolectarLineas(){
-  return Array.from(document.querySelectorAll('#tablaLineas tbody tr[data-linea]')).map(fila => ({
-    descripcion: fila.querySelector('.l-descripcion').value,
-    cantidad: parseInt(fila.querySelector('.l-cantidad').value || '1', 10),
-    alto: parseInt(fila.querySelector('.l-alto').value || '0', 10),
-    ancho: parseInt(fila.querySelector('.l-ancho').value || '0', 10),
-    canto_1: fila.querySelector('.l-canto1').checked,
-    canto_2: fila.querySelector('.l-canto2').checked,
-    canto_3: fila.querySelector('.l-canto3').checked,
-    canto_4: fila.querySelector('.l-canto4').checked,
-    rotar: fila.querySelector('.l-rotar').checked,
-  }));
-}
-
 async function crearSolicitud(){
   const contacto = document.getElementById('contacto').value.trim();
   const telefono = document.getElementById('telefono').value.trim();
@@ -193,7 +146,7 @@ async function crearSolicitud(){
     mostrarMensaje('err', 'Completá al menos nombre y teléfono.');
     return;
   }
-  const cortes = recolectarLineas();
+  const cortes = tablaLineas.recolectar().filter(c => c.alto > 0 && c.ancho > 0);
   if (cortes.length === 0){
     mostrarMensaje('err', 'Agregá al menos un corte.');
     return;

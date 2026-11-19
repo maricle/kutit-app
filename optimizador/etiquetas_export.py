@@ -37,7 +37,9 @@ def _piezas_a_etiquetar(resultado: Resultado) -> list[tuple[str, PiezaColocada]]
     return piezas
 
 
-def _dibujar_etiqueta(ax, x0: float, y0: float, codigo: str, pc: PiezaColocada, color_hex: str) -> None:
+def _dibujar_etiqueta(
+    ax, x0: float, y0: float, codigo: str, pc: PiezaColocada, color_hex: str, material: str | None = None,
+) -> None:
     from matplotlib.patches import Rectangle
 
     p = pc.pieza
@@ -63,23 +65,34 @@ def _dibujar_etiqueta(ax, x0: float, y0: float, codigo: str, pc: PiezaColocada, 
     marca_rot = " (rotada 90°)" if pc.rotada else ""
     ax.text(x0 + pad, y, f"{p.largo_final:g} x {p.ancho_final:g} mm{marca_rot}", fontsize=9, ha="left", va="top")
 
+    if material:
+        nombre_material = material if len(material) <= 30 else material[:29] + "…"
+        ax.text(x0 + pad, y0 + pad, nombre_material, fontsize=7, color="#555555", ha="left", va="bottom")
 
-def generar_etiquetas_bytes(resultado: Resultado) -> bytes | None:
-    """Genera la hoja de etiquetas en memoria. None si no hay piezas
-    colocadas (no tiene sentido un PDF de etiquetas vacío)."""
-    piezas = _piezas_a_etiquetar(resultado)
-    if not piezas:
+
+def generar_etiquetas_bytes(grupos: list[tuple[str | None, Resultado]]) -> bytes | None:
+    """Genera la hoja de etiquetas en memoria, para todos los materiales del
+    pedido (ver pdf_export.generar_pdf_bytes). Cuando hay más de un material,
+    cada etiqueta lleva el nombre de su material abajo — los códigos (A, B,
+    ...) se repiten entre materiales. None si no hay piezas colocadas."""
+    mostrar_material = len(grupos) > 1
+    etiquetas = []
+    for material, resultado in grupos:
+        colores_grupo = colores.asignar_colores_grupo(resultado)
+        for codigo, pc in _piezas_a_etiquetar(resultado):
+            clave = colores.clave_grupo(pc.pieza.nombre_base, pc.pieza.largo_final, pc.pieza.ancho_final)
+            etiquetas.append((codigo, pc, colores_grupo[clave], material if mostrar_material else None))
+    if not etiquetas:
         return None
 
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
 
-    colores_grupo = colores.asignar_colores_grupo(resultado)
     buffer = io.BytesIO()
 
     with PdfPages(buffer) as pdf:
-        for inicio in range(0, len(piezas), _POR_PAGINA):
-            lote = piezas[inicio: inicio + _POR_PAGINA]
+        for inicio in range(0, len(etiquetas), _POR_PAGINA):
+            lote = etiquetas[inicio: inicio + _POR_PAGINA]
 
             fig, ax = plt.subplots(figsize=(_PAGINA_ANCHO_MM / 25.4, _PAGINA_ALTO_MM / 25.4))
             ax.set_xlim(0, _PAGINA_ANCHO_MM)
@@ -88,12 +101,11 @@ def generar_etiquetas_bytes(resultado: Resultado) -> bytes | None:
             ax.axis("off")
             fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
 
-            for indice, (codigo, pc) in enumerate(lote):
+            for indice, (codigo, pc, color_hex, material) in enumerate(lote):
                 fila, col = divmod(indice, _COLUMNAS)
                 x0 = _MARGEN_MM + col * (_ANCHO_ETIQUETA_MM + _ESPACIO_MM)
                 y0 = _PAGINA_ALTO_MM - _MARGEN_MM - (fila + 1) * _ALTO_ETIQUETA_MM - fila * _ESPACIO_MM
-                clave = colores.clave_grupo(pc.pieza.nombre_base, pc.pieza.largo_final, pc.pieza.ancho_final)
-                _dibujar_etiqueta(ax, x0, y0, codigo, pc, colores_grupo[clave])
+                _dibujar_etiqueta(ax, x0, y0, codigo, pc, color_hex, material)
 
             pdf.savefig(fig)
             plt.close(fig)

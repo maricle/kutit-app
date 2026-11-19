@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{% block title %}Kutit{% endblock %}</title>
+<link rel="icon" type="image/svg+xml" href="/static/img/K_icon.svg">
 <link href="https://cdn.jsdelivr.net/gh/StartBootstrap/startbootstrap-sb-admin-2@4.1.4/vendor/fontawesome-free/css/all.min.css" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/gh/StartBootstrap/startbootstrap-sb-admin-2@4.1.4/css/sb-admin-2.min.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">
@@ -15,9 +16,11 @@
 <div id="wrapper">
 
   <ul class="navbar-nav bg-gradient-primary sidebar sidebar-dark accordion" id="accordionSidebar">
-    <a class="sidebar-brand d-flex align-items-center justify-content-center" href="/dashboard">
-      <div class="sidebar-brand-icon"><i class="fas fa-cut"></i></div>
-      <div class="sidebar-brand-text mx-3">Kutit</div>
+    <a class="sidebar-brand d-flex align-items-center justify-content-center" href="/dashboard" aria-label="Kutit — inicio">
+      <span class="kutit-brand">
+        <img class="kutit-logo-completo" src="/static/img/kutit-logo.svg" alt="Kutit">
+        <img class="kutit-logo-icono" src="/static/img/K_icon.svg" alt="Kutit">
+      </span>
     </a>
     <hr class="sidebar-divider my-0">
 
@@ -46,6 +49,11 @@
     <div class="text-center d-none d-md-inline">
       <button class="rounded-circle border-0" id="sidebarToggle"></button>
     </div>
+
+    <li class="sidebar-cliente">
+      <span class="sidebar-cliente-label">Cliente</span>
+      <img src="/empresa/logo" alt="Logo de la empresa" title="Empresa — se cambia en Configuración">
+    </li>
   </ul>
 
   <div id="content-wrapper" class="d-flex flex-column">

@@ -99,7 +99,10 @@ def _tabla_metricas(ax, y0: float, resultado: Resultado) -> float:
     for etiqueta, valor, unidad in filas:
         y_texto = y - alto_fila * 0.68
         ax.text(x_label + 0.008, y_texto, etiqueta, fontsize=10, fontweight="bold")
-        ax.text(x_valor + 0.008, y_texto, valor, fontsize=10, ha="right")
+        # Número alineado a la derecha contra el borde derecho de su propia
+        # columna (antes se anclaba en el borde izquierdo y se metía en la
+        # columna de la etiqueta).
+        ax.text(x_unidad - 0.012, y_texto, valor, fontsize=10, ha="right")
         ax.text(x_unidad + 0.008, y_texto, unidad, fontsize=10)
         y -= alto_fila
 
@@ -118,18 +121,71 @@ def _tabla_metricas(ax, y0: float, resultado: Resultado) -> float:
     return nota_y - 0.03
 
 
-def _pagina_cabecera(fig, resultado: Resultado, config: Config) -> None:
+def _recortar(texto: str, maximo: int) -> str:
+    return texto if len(texto) <= maximo else texto[: maximo - 1] + "…"
+
+
+def _encabezado_empresa(fig, ax, empresa: dict | None) -> None:
+    """Logo + nombre/teléfono/dirección de la empresa arriba a la izquierda
+    (cargados en Configuración → Datos de la empresa). Sin datos ni logo,
+    no dibuja nada."""
+    empresa = empresa or {}
+    x_texto = _X0
+
+    logo = empresa.get("logo")
+    if logo:
+        import matplotlib.image as mpimg
+
+        try:
+            imagen = mpimg.imread(io.BytesIO(logo), format="png")
+        except Exception:  # logo corrupto: el PDF sale igual, sin logo
+            imagen = None
+        if imagen is not None:
+            # Caja máxima de 0.17 × 0.075 (fracción de página), respetando la
+            # proporción del logo; la hoja A4 es más alta que ancha, por eso
+            # se corrige con la relación de aspecto de la figura.
+            alto_px, ancho_px = imagen.shape[0], imagen.shape[1]
+            aspecto_fig = fig.get_figwidth() / fig.get_figheight()
+            caja_w, caja_h = 0.17, 0.075
+            w = caja_w
+            h = w * (alto_px / ancho_px) * aspecto_fig
+            if h > caja_h:
+                h = caja_h
+                w = h * (ancho_px / alto_px) / aspecto_fig
+            ax_logo = fig.add_axes((_X0, 0.985 - h, w, h))
+            ax_logo.imshow(imagen)
+            ax_logo.axis("off")
+            x_texto = _X0 + w + 0.02
+
+    lineas = []
+    if empresa.get("nombre"):
+        lineas.append((_recortar(empresa["nombre"], 34), 11.5, "bold", "black"))
+    if empresa.get("telefono"):
+        lineas.append((_recortar(f"Tel.: {empresa['telefono']}", 40), 9, "normal", "#333333"))
+    if empresa.get("direccion"):
+        lineas.append((_recortar(empresa["direccion"], 44), 9, "normal", "#333333"))
+    y = 0.968
+    for texto, tamano, peso, color in lineas:
+        ax.text(x_texto, y, texto, fontsize=tamano, fontweight=peso, color=color, va="center")
+        y -= 0.02
+
+
+def _pagina_cabecera(
+    fig, resultado: Resultado, config: Config, material: str | None = None, empresa: dict | None = None,
+) -> None:
     ax = fig.add_axes((0, 0, 1, 1))
     ax.axis("off")
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
 
-    ax.text(0.5, 0.965, "ORDEN DE CORTE", ha="center", fontsize=22, fontweight="bold")
-    ax.text(0.5, 0.935, "Kutit · optimizador de corte de placas", ha="center", fontsize=10, color="#555555")
-    _linea_h(ax, 0.91, linewidth=0.8)
+    _encabezado_empresa(fig, ax, empresa)
+    ax.text(_X1, 0.962, "ORDEN DE CORTE", ha="right", fontsize=20, fontweight="bold")
+    ax.text(_X1, 0.936, "Kutit · optimizador de corte de placas", ha="right", fontsize=9, color="#555555")
+    _linea_h(ax, 0.9, linewidth=0.8)
 
     datos = [
         ("Número de orden", config.numero_orden),
+        *([("Material", material)] if material else []),
         ("Cliente", config.cliente),
         ("Fecha", config.fecha),
         ("Placas usadas", f"{resultado.placas_usadas}"),
@@ -149,33 +205,44 @@ def _pagina_cabecera(fig, resultado: Resultado, config: Config) -> None:
 
     ax.text(
         _X0, max(y, 0.02),
-        "Cantos: azul = 0.45 mm · rojo = 2 mm (siempre opacos). Relleno de pieza: color por "
+        "Cantos: azul = 0.45 mm · rojo = 2 mm (siempre opacos). Relleno de pieza: color por\n"
         "corte, al 50% de transparencia. Sobrante: líneas diagonales grises sobre blanco.",
         fontsize=7.5, color="#555555",
     )
 
 
-def generar_pdf_bytes(resultado: Resultado, config: Config) -> bytes:
-    """Genera el PDF de la orden de corte en memoria y devuelve los bytes."""
+def generar_pdf_bytes(grupos: list[tuple[str | None, Resultado]], empresa: dict | None = None) -> bytes:
+    """Genera el PDF de la orden de corte en memoria y devuelve los bytes.
+
+    `grupos` es una lista de (nombre de material, Resultado): un pedido
+    puede llevar varios materiales (ej. melamina de 18 mm + fondo de
+    5.5 mm), cada uno con su propio nesting. Cada material arranca con su
+    página de cabecera seguida de sus placas, todo en un mismo PDF.
+    `empresa`: {nombre, telefono, direccion, logo (PNG)} para el
+    encabezado — ver _encabezado_empresa."""
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
 
-    colores_grupo = colores.asignar_colores_grupo(resultado)
     buffer = io.BytesIO()
 
     with PdfPages(buffer) as pdf:
-        fig = plt.figure(figsize=(8.27, 11.69))
-        _pagina_cabecera(fig, resultado, config)
-        pdf.savefig(fig)
-        plt.close(fig)
+        for material, resultado in grupos:
+            colores_grupo = colores.asignar_colores_grupo(resultado)
 
-        for placa in resultado.placas:
-            ancho_fig = 11.69
-            alto_fig = max(6.0, ancho_fig * (placa.ancho / placa.largo) + 1.3)
-            fig, ax = plt.subplots(figsize=(ancho_fig, alto_fig))
-            dibujar_placa(ax, placa, resultado, colores_grupo)
-            fig.tight_layout()
+            fig = plt.figure(figsize=(8.27, 11.69))
+            _pagina_cabecera(fig, resultado, resultado.config, material, empresa)
             pdf.savefig(fig)
             plt.close(fig)
+
+            for placa in resultado.placas:
+                ancho_fig = 11.69
+                alto_fig = max(6.0, ancho_fig * (placa.ancho / placa.largo) + 1.3)
+                fig, ax = plt.subplots(figsize=(ancho_fig, alto_fig))
+                dibujar_placa(ax, placa, resultado, colores_grupo)
+                if material:
+                    ax.set_title(f"{material}  ·  {ax.get_title()}", fontsize=11, pad=8)
+                fig.tight_layout()
+                pdf.savefig(fig)
+                plt.close(fig)
 
     return buffer.getvalue()

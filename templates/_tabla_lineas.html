@@ -1,0 +1,28 @@
+{# Tabla de piezas del panel (Nueva solicitud / Detalle). La maneja static/panel_lineas.js. #}
+{% if not bloqueada %}
+<div class="mb-2">
+  <button type="button" class="btn btn-outline-secondary btn-sm mr-2 mb-1" id="btnCargarFoto" onclick="document.getElementById('fotoInput').click()">Cargar piezas desde foto</button>
+  <input type="file" id="fotoInput" accept="image/*" hidden onchange="cargarDesdeFoto(this)">
+  <button type="button" class="btn btn-outline-secondary btn-sm mr-2 mb-1" data-toggle="collapse" data-target="#pegarListado">Pegar listado</button>
+  <button type="button" class="btn btn-outline-secondary btn-sm mb-1" onclick="tablaLineas.agregar({})">+ Agregar fila</button>
+</div>
+<div class="collapse mb-3" id="pegarListado">
+  <textarea class="form-control form-control-sm mb-2" id="textoListado" rows="6"
+            placeholder="Pegá acá las filas copiadas de Excel (Descripción · Cant. · Largo · Ancho · L1 · L2 · A1 · A2) o un listado como lo manda el cliente, una pieza por línea:&#10;2 laterales 700x550&#10;Estante 800 x 500 x3&#10;Fondo 1200x800"></textarea>
+  <button type="button" class="btn btn-primary btn-sm" onclick="agregarListadoPegado()">Agregar piezas</button>
+  <span class="text-muted small ml-2">También podés pegar varias filas de Excel directamente en cualquier celda de la tabla.</span>
+</div>
+{% endif %}
+<div class="table-responsive">
+  <table class="table table-bordered table-sm" id="tablaLineas">
+    <thead>
+      <tr class="text-center">
+        <th>Descripción</th><th>Cant.</th><th>Largo</th><th>Ancho</th>
+        <th title="Canto en el lado largo 1">L1</th><th title="Canto en el lado largo 2">L2</th>
+        <th title="Canto en el lado ancho 1">A1</th><th title="Canto en el lado ancho 2">A2</th>
+        <th>Rotar</th><th class="col-material">Material</th><th></th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>

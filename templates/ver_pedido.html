@@ -106,6 +106,8 @@
       {% if solicitud.email %}<div><dt>Email</dt><dd>{{ solicitud.email }}</dd></div>{% endif %}
       {% if solicitud.fecha %}<div><dt>Fecha necesaria</dt><dd>{{ solicitud.fecha }}</dd></div>{% endif %}
       <div><dt>Placa</dt><dd>{{ solicitud.material if solicitud.con_material else 'la trae el cliente' }}</dd></div>
+      {% set otros = solicitud.cortes | selectattr('material') | map(attribute='material') | unique | list if solicitud.con_material else [] %}
+      {% if otros %}<div><dt>Otros materiales</dt><dd>{{ otros | join(', ') }}</dd></div>{% endif %}
     </dl>
   </div>
 
@@ -117,6 +119,7 @@
           <tr>
             <th class="col-desc">Descripción</th><th>Cant.</th><th>Largo</th><th>Ancho</th>
             <th>L1</th><th>L2</th><th>A1</th><th>A2</th>
+            {% if otros %}<th>Material</th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -130,6 +133,7 @@
             <td>{{ '✓' if c.canto_2 }}</td>
             <td>{{ '✓' if c.canto_3 }}</td>
             <td>{{ '✓' if c.canto_4 }}</td>
+            {% if otros %}<td>{{ c.material or solicitud.material }}</td>{% endif %}
           </tr>
           {% endfor %}
         </tbody>

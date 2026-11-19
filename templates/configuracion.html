@@ -1,10 +1,54 @@
 {% extends "_base_admin.html" %}
 {% block title %}Configuración — Kutit{% endblock %}
-{% block page_heading %}Configuración de máquina{% endblock %}
+{% block page_heading %}Configuración{% endblock %}
 
 {% block content %}
 <div class="card shadow mb-4">
-  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Parámetros del optimizador de corte</h6></div>
+  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Datos de la empresa</h6></div>
+  <div class="card-body">
+    <p class="text-muted small">
+      Aparecen en el encabezado del PDF de la orden de corte (logo, nombre, teléfono y dirección). El logo también se
+      muestra abajo a la izquierda en la barra lateral. Después de cambiarlos, volvé a <strong>calcular el plano de
+      corte</strong> de una solicitud para que su PDF salga con los datos nuevos.
+    </p>
+    <div class="row">
+      <div class="col-md-4 mb-3">
+        <label class="d-block">Logo</label>
+        <div class="empresa-logo-preview mb-2">
+          <img id="logoPreview" src="/empresa/logo" alt="Logo de la empresa">
+        </div>
+        {% if not empresa.tiene_logo %}
+        <p class="text-muted small mb-2" id="logoDefaultNota">Sin logo cargado: se usa el de Clever CNC.</p>
+        {% endif %}
+        <input type="file" id="logoInput" accept="image/png,image/jpeg,image/webp" hidden onchange="subirLogo(this)">
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="btnSubirLogo" onclick="document.getElementById('logoInput').click()">Subir logo</button>
+        <button type="button" class="btn btn-link btn-sm text-danger" id="btnQuitarLogo" onclick="quitarLogo()" {{ '' if empresa.tiene_logo else 'hidden' }}>Quitar</button>
+        <small class="form-text text-muted">PNG (mejor con fondo transparente) o JPG, hasta 5 MB.</small>
+      </div>
+      <div class="col-md-8">
+        <div class="form-group">
+          <label for="empresaNombre">Nombre de la empresa</label>
+          <input type="text" class="form-control" id="empresaNombre" maxlength="80" value="{{ empresa.nombre or '' }}" placeholder="Ej: Clever CNC">
+        </div>
+        <div class="form-row">
+          <div class="form-group col-md-5">
+            <label for="empresaTelefono">Teléfono</label>
+            <input type="text" class="form-control" id="empresaTelefono" maxlength="40" value="{{ empresa.telefono or '' }}" placeholder="Ej: (379) 409-9636">
+          </div>
+          <div class="form-group col-md-7">
+            <label for="empresaDireccion">Dirección</label>
+            <input type="text" class="form-control" id="empresaDireccion" maxlength="120" value="{{ empresa.direccion or '' }}" placeholder="Calle, número, ciudad">
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" onclick="guardarEmpresa()">Guardar datos de la empresa</button>
+      </div>
+    </div>
+    <div id="msgEmpresa" class="d-none mt-3"></div>
+  </div>
+</div>
+
+<div class="card shadow mb-4">
+  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Configuración de máquina — parámetros del optimizador de corte</h6></div>
   <div class="card-body">
     <p class="text-muted small">
       Estos valores los usa el "Plano de corte" del detalle de cada solicitud (DXF/PDF/etiquetas) para calcular la
@@ -57,6 +101,63 @@ function mostrarMensaje(tipo, texto){
   if (!texto){ box.className = 'd-none mt-3'; return; }
   box.className = 'alert mt-3 ' + (tipo === 'ok' ? 'alert-success' : 'alert-danger');
   box.textContent = texto;
+}
+
+function mensajeEmpresa(tipo, texto){
+  const box = document.getElementById('msgEmpresa');
+  if (!texto){ box.className = 'd-none mt-3'; return; }
+  box.className = 'alert mt-3 ' + (tipo === 'ok' ? 'alert-success' : 'alert-danger');
+  box.textContent = texto;
+}
+
+async function guardarEmpresa(){
+  const datos = {
+    nombre: document.getElementById('empresaNombre').value,
+    telefono: document.getElementById('empresaTelefono').value,
+    direccion: document.getElementById('empresaDireccion').value,
+  };
+  const res = await fetch('/dashboard/configuracion/empresa', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(datos),
+  });
+  if (!res.ok){ mensajeEmpresa('err', 'No se pudieron guardar los datos de la empresa.'); return; }
+  mensajeEmpresa('ok', 'Datos de la empresa guardados.');
+}
+
+// Recarga el logo en la vista previa y en la barra lateral (evita la caché).
+function refrescarLogos(){
+  const v = '?v=' + Date.now();
+  document.querySelectorAll('img[src^="/empresa/logo"]').forEach(img => { img.src = '/empresa/logo' + v; });
+}
+
+async function subirLogo(input){
+  const archivo = input.files[0];
+  if (!archivo) return;
+  const btn = document.getElementById('btnSubirLogo');
+  btn.disabled = true; btn.textContent = 'Subiendo...';
+  const formData = new FormData();
+  formData.append('logo', archivo);
+  try{
+    const res = await fetch('/dashboard/configuracion/empresa/logo', {method: 'POST', body: formData});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'No se pudo subir el logo.');
+    refrescarLogos();
+    document.getElementById('btnQuitarLogo').hidden = false;
+    document.getElementById('logoDefaultNota')?.remove();
+    mensajeEmpresa('ok', 'Logo actualizado.');
+  }catch(err){
+    mensajeEmpresa('err', err.message);
+  }finally{
+    btn.disabled = false; btn.textContent = 'Subir logo';
+    input.value = '';
+  }
+}
+
+async function quitarLogo(){
+  const res = await fetch('/dashboard/configuracion/empresa/logo', {method: 'DELETE'});
+  if (!res.ok){ mensajeEmpresa('err', 'No se pudo quitar el logo.'); return; }
+  refrescarLogos();
+  document.getElementById('btnQuitarLogo').hidden = true;
+  mensajeEmpresa('ok', 'Logo quitado: se vuelve a usar el de Clever CNC.');
 }
 
 async function guardarConfiguracion(){

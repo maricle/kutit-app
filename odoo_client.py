@@ -55,6 +55,8 @@ def _describir_cortes(cortes):
         detalle = f"- {c['cantidad']} x {c['descripcion'] or 'sin descripción'} ({c['alto']}x{c['ancho']} mm)"
         if cantos:
             detalle += f" - {cantos} canto(s)"
+        if c.get("material"):
+            detalle += f" - {c['material']}"
         lineas.append(detalle)
     return "\n".join(lineas)
 
@@ -149,19 +151,20 @@ def crear_presupuesto(solicitud: dict) -> dict:
                 "name": "Servicio de pegado de canto Simple",
             })
 
-    material_odoo_id = solicitud.get("material_odoo_id")
-    material_ancho = solicitud.get("material_ancho")
-    material_largo = solicitud.get("material_largo")
-    if material_odoo_id and material_ancho and material_largo:
-        placas = calculos.cantidad_placas(cortes, material_ancho, material_largo)
-        if placas > 0:
-            producto_material_id, _ = _resolver_variante(models, uid, material_odoo_id)
-            if producto_material_id:
-                lineas_valores.append({
-                    "product_id": producto_material_id,
-                    "product_uom_qty": placas,
-                    "name": solicitud.get("material") or "Placa",
-                })
+    # Una línea por material de Odoo con medida configurada (un pedido puede
+    # llevar varios: ej. melamina de 18 mm + fondo de 5.5 mm). Ver
+    # main._preparar_solicitud_para_odoo.
+    for material in solicitud.get("materiales_odoo") or []:
+        placas = calculos.cantidad_placas(material["cortes"], material["ancho"], material["largo"])
+        if placas <= 0:
+            continue
+        producto_material_id, _ = _resolver_variante(models, uid, material["odoo_id"])
+        if producto_material_id:
+            lineas_valores.append({
+                "product_id": producto_material_id,
+                "product_uom_qty": placas,
+                "name": material.get("nombre") or "Placa",
+            })
 
     partner_id = _buscar_o_crear_partner(models, uid, solicitud)
     titulo = f"{solicitud['contacto']} - {solicitud['telefono']}"

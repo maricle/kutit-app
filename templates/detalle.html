@@ -76,35 +76,9 @@
   <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Piezas</h6></div>
   <div class="card-body">
     {% if not bloqueada %}
-    <button type="button" class="btn btn-outline-secondary btn-sm mb-2" id="btnCargarFoto" onclick="document.getElementById('fotoInput').click()">Cargar piezas desde foto</button>
-    <input type="file" id="fotoInput" accept="image/*" hidden onchange="cargarDesdeFoto(this)">
-    <p class="text-muted small">Subí la foto que te mandó el cliente (por WhatsApp, por ejemplo) — no se guarda, solo se usa para leer las medidas y agregarlas abajo para que las revises.</p>
+    <p class="text-muted small">Subí la foto que te mandó el cliente (no se guarda, solo se usa para leer las medidas), pegá el listado o cargá las piezas a mano, y tocá "Guardar cambios". En "Material" dejá <em>Principal</em> o elegí otro para las piezas que van en un material distinto (ej. el fondo).</p>
     {% endif %}
-    <div class="table-responsive">
-      <table class="table table-bordered table-sm" id="tablaLineas">
-        <thead>
-          <tr class="text-center">
-            <th>Descripción</th><th>Cant.</th><th>Largo</th><th>Ancho</th>
-            <th>L1</th><th>L2</th><th>A1</th><th>A2</th><th>Rotar</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for c in solicitud.cortes %}
-          <tr data-linea>
-            <td><input type="text" class="form-control form-control-sm l-descripcion" value="{{ c.descripcion or '' }}" {{ 'disabled' if bloqueada }}></td>
-            <td><input type="number" class="form-control form-control-sm l-cantidad" value="{{ c.cantidad }}" style="width:60px" {{ 'disabled' if bloqueada }}></td>
-            <td><input type="number" class="form-control form-control-sm l-alto" value="{{ c.alto }}" style="width:70px" {{ 'disabled' if bloqueada }}></td>
-            <td><input type="number" class="form-control form-control-sm l-ancho" value="{{ c.ancho }}" style="width:70px" {{ 'disabled' if bloqueada }}></td>
-            <td class="text-center"><input type="checkbox" class="l-canto1" {{ 'checked' if c.canto_1 }} {{ 'disabled' if bloqueada }}></td>
-            <td class="text-center"><input type="checkbox" class="l-canto2" {{ 'checked' if c.canto_2 }} {{ 'disabled' if bloqueada }}></td>
-            <td class="text-center"><input type="checkbox" class="l-canto3" {{ 'checked' if c.canto_3 }} {{ 'disabled' if bloqueada }}></td>
-            <td class="text-center"><input type="checkbox" class="l-canto4" {{ 'checked' if c.canto_4 }} {{ 'disabled' if bloqueada }}></td>
-            <td class="text-center"><input type="checkbox" class="l-rotar" {{ 'checked' if c.rotar }} {{ 'disabled' if bloqueada }}></td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% include "_tabla_lineas.html" %}
 
     <div class="btn-group flex-wrap" role="group">
       {% if not bloqueada %}
@@ -134,7 +108,7 @@
   <div class="card-body">
     <div class="form-row align-items-end">
       <div class="form-group col-md-6" id="materialField">
-        <label for="material">Placa</label>
+        <label for="material">Placa principal</label>
         <select class="form-control" id="material" {{ 'disabled' if bloqueada }}>
           {% if materiales %}
           <optgroup label="Odoo">
@@ -159,10 +133,15 @@
       <div class="form-group col-md-6">
         <label>Planchas necesarias</label>
         <div class="form-control-plaintext font-weight-bold">{{ placas_necesarias if placas_necesarias is not none else '—' }}</div>
+        {% if placas_por_material|length > 1 %}
+        <ul class="small text-muted pl-3 mb-0">
+          {% for p in placas_por_material %}<li>{{ p.material }}: {{ p.placas }}</li>{% endfor %}
+        </ul>
+        {% endif %}
       </div>
     </div>
-    {% if solicitud.con_material and placas_necesarias is none %}
-    <p class="text-muted small mb-0">Cargá el ancho/largo de esta placa en el panel de precios para calcular cuántas planchas hacen falta.</p>
+    {% if solicitud.con_material and materiales_sin_medida %}
+    <p class="text-muted small mb-0">Sin medida de placa configurada: <strong>{{ materiales_sin_medida | join(', ') }}</strong>. Cargá el ancho/largo en el <a href="/dashboard/precios">panel de precios</a> para calcular planchas y plano de corte de ese material.</p>
     {% endif %}
   </div>
 </div>
@@ -194,11 +173,33 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/panel_lineas.js"></script>
+<script src="/static/visor_placas.js"></script>
 <script>
+const tablaLineas = PanelLineas.crear({
+  tbody: document.querySelector('#tablaLineas tbody'),
+  opciones: {{ opciones_material | tojson }},
+  lineas: {{ cortes_json | tojson }},
+  bloqueada: {{ 'true' if bloqueada else 'false' }},
+  onPegado: (n) => mostrarMensaje('ok', `Se cargaron ${n} pieza(s) pegadas — revisalas y tocá "Guardar cambios".`),
+});
+
+function agregarListadoPegado(){
+  const area = document.getElementById('textoListado');
+  const n = tablaLineas.pegarTexto(area.value);
+  if (!n){
+    mostrarMensaje('err', 'No se reconoció ninguna pieza. Cada línea tiene que tener al menos largo y ancho (ej. "2 laterales 700x550").');
+    return;
+  }
+  area.value = '';
+  mostrarMensaje('ok', `Se agregaron ${n} pieza(s) del listado — revisalas y tocá "Guardar cambios".`);
+}
+
 const conMaterialCheck = document.getElementById('conMaterial');
 const materialField = document.getElementById('materialField');
 function actualizarVisibilidadMaterial(){
   materialField.style.display = conMaterialCheck.checked ? '' : 'none';
+  tablaLineas.mostrarMaterial(conMaterialCheck.checked);
 }
 conMaterialCheck.addEventListener('change', actualizarVisibilidadMaterial);
 actualizarVisibilidadMaterial();
@@ -225,17 +226,7 @@ async function accion(url, method, body){
 }
 
 function recolectarLineas(){
-  return Array.from(document.querySelectorAll('#tablaLineas tbody tr[data-linea]')).map(fila => ({
-    descripcion: fila.querySelector('.l-descripcion').value,
-    cantidad: parseInt(fila.querySelector('.l-cantidad').value || '1', 10),
-    alto: parseInt(fila.querySelector('.l-alto').value || '0', 10),
-    ancho: parseInt(fila.querySelector('.l-ancho').value || '0', 10),
-    canto_1: fila.querySelector('.l-canto1').checked,
-    canto_2: fila.querySelector('.l-canto2').checked,
-    canto_3: fila.querySelector('.l-canto3').checked,
-    canto_4: fila.querySelector('.l-canto4').checked,
-    rotar: fila.querySelector('.l-rotar').checked,
-  }));
+  return tablaLineas.recolectar().filter(c => c.alto > 0 && c.ancho > 0);
 }
 
 async function guardarCambios(id){
@@ -255,7 +246,9 @@ async function guardarCambios(id){
     cortes: recolectarLineas(),
   };
   if (await accion(`/solicitudes/${id}`, 'PUT', datos)){
-    mostrarMensaje('ok', 'Cambios guardados.');
+    mostrarMensaje('ok', 'Cambios guardados. Recargando…');
+    // Recarga para actualizar planchas por material y el aviso de medidas.
+    setTimeout(() => location.reload(), 700);
   }
 }
 
@@ -280,47 +273,6 @@ async function enviarAOdoo(id){
   mostrarMensaje('ok', `Enviado a Odoo como ${data.odoo_pedido_nombre}.`);
 }
 
-function agregarLinea(p){
-  const tbody = document.querySelector('#tablaLineas tbody');
-  const tr = document.createElement('tr');
-  tr.setAttribute('data-linea', '');
-
-  const campoTexto = (clase, valor) => {
-    const td = document.createElement('td');
-    const inp = document.createElement('input');
-    inp.type = 'text'; inp.className = 'form-control form-control-sm ' + clase; inp.value = valor || '';
-    td.appendChild(inp);
-    return td;
-  };
-  const campoNumero = (clase, valor, ancho) => {
-    const td = document.createElement('td');
-    const inp = document.createElement('input');
-    inp.type = 'number'; inp.className = 'form-control form-control-sm ' + clase; inp.value = valor || 0; inp.style.width = ancho;
-    td.appendChild(inp);
-    return td;
-  };
-  const campoCheckbox = (clase, marcado) => {
-    const td = document.createElement('td');
-    td.className = 'text-center';
-    const inp = document.createElement('input');
-    inp.type = 'checkbox'; inp.className = clase; inp.checked = !!marcado;
-    td.appendChild(inp);
-    return td;
-  };
-
-  tr.appendChild(campoTexto('l-descripcion', p.descripcion));
-  tr.appendChild(campoNumero('l-cantidad', p.cantidad || 1, '60px'));
-  tr.appendChild(campoNumero('l-alto', p.alto || 0, '70px'));
-  tr.appendChild(campoNumero('l-ancho', p.ancho || 0, '70px'));
-  tr.appendChild(campoCheckbox('l-canto1', p.canto_1));
-  tr.appendChild(campoCheckbox('l-canto2', p.canto_2));
-  tr.appendChild(campoCheckbox('l-canto3', p.canto_3));
-  tr.appendChild(campoCheckbox('l-canto4', p.canto_4));
-  tr.appendChild(campoCheckbox('l-rotar', true));
-
-  tbody.appendChild(tr);
-}
-
 async function cargarDesdeFoto(input){
   const archivo = input.files[0];
   if (!archivo) return;
@@ -343,7 +295,7 @@ async function cargarDesdeFoto(input){
       mostrarMensaje('err', 'No se encontraron piezas reconocibles en la foto.');
       return;
     }
-    data.piezas.forEach(agregarLinea);
+    tablaLineas.agregarVarias(data.piezas);
     mostrarMensaje('ok', `Se agregaron ${data.piezas.length} pieza(s) desde la foto — revisalas y tocá "Guardar cambios".`);
   }catch(err){
     mostrarMensaje('err', err.message || 'No se pudo extraer la info de la imagen.');
@@ -352,6 +304,10 @@ async function cargarDesdeFoto(input){
     btn.textContent = 'Cargar piezas desde foto';
     input.value = '';
   }
+}
+
+function escaparHtml(t){
+  return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 function mostrarMensajePlano(tipo, texto){
@@ -380,6 +336,10 @@ async function calcularPlano(id){
       <strong>${data.total_piezas}</strong> piezas ·
       aprovechamiento <strong>${data.aprovechamiento}%</strong> ·
       ${data.metros_corte} m de corte · ${data.metros_canto} m de canto</p>
+      ${(data.grupos || []).length > 1 ? `<ul class="small mb-2">${data.grupos.map(g =>
+        `<li><strong>${escaparHtml(g.material || 'Material')}</strong>: ${g.num_placas} placa(s), ${g.total_piezas} piezas, ${g.aprovechamiento}% aprovechamiento</li>`).join('')}</ul>` : ''}
+      ${(data.materiales_sin_medida || []).length ? `<div class="alert alert-warning py-2 small">No se calcularon (sin medida de placa configurada): <strong>${data.materiales_sin_medida.map(escaparHtml).join(', ')}</strong>.</div>` : ''}
+      <p class="text-muted small mb-2">Clic en una placa para agrandarla, hacer zoom o descargarla en JPG.</p>
     `;
 
     const cont = document.getElementById('planoPlacas');
@@ -387,9 +347,12 @@ async function calcularPlano(id){
       const col = document.createElement('div');
       col.className = 'col-md-6 mb-3';
       col.innerHTML = `
-        <div class="small text-muted mb-1">Placa ${i + 1} de ${data.num_placas} — ${placa.ancho} × ${placa.largo} mm — ${placa.piezas} piezas, ${placa.aprovechamiento}% aprovechamiento</div>
-        <img src="data:image/png;base64,${placa.imagen_base64}" style="width:100%;border:1px solid #ddd;display:block;">
+        <div class="small text-muted mb-1">${placa.material ? `<strong>${escaparHtml(placa.material)}</strong> — ` : ''}Placa ${i + 1} de ${data.num_placas} — ${placa.ancho} × ${placa.largo} mm — ${placa.piezas} piezas, ${placa.aprovechamiento}% aprovechamiento</div>
+        <img class="placa-ampliable" src="data:image/png;base64,${placa.imagen_base64}" style="width:100%;border:1px solid #ddd;display:block;">
       `;
+      const img = col.querySelector('img');
+      img.dataset.titulo = `${placa.material ? placa.material + ' · ' : ''}Placa ${i + 1} de ${data.num_placas} · ${placa.ancho} × ${placa.largo} mm`;
+      img.dataset.archivo = `solicitud-${id}-placa-${i + 1}${placa.material ? '-' + placa.material : ''}`;
       cont.appendChild(col);
     });
 

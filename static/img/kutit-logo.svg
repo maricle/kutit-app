@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" viewBox="612 404 706 272">
+  <!-- Generator: Adobe Illustrator 29.0.1, SVG Export Plug-In . SVG Version: 2.1.0 Build 192)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #001242;
+      }
+
+      .st1 {
+        fill: #b84480;
+      }
+
+      .st2 {
+        fill: url(#Degradado_sin_nombre_23);
+      }
+    </style>
+    <linearGradient id="Degradado_sin_nombre_23" data-name="Degradado sin nombre 23" x1="625.98" y1="561.89" x2="830.91" y2="561.89" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b84480"/>
+      <stop offset=".11" stop-color="#c5586a"/>
+      <stop offset=".33" stop-color="#dc7b47"/>
+      <stop offset=".54" stop-color="#ec932d"/>
+      <stop offset=".72" stop-color="#f6a21e"/>
+      <stop offset=".87" stop-color="#faa819"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <path class="st1" d="M987.52,661.83h-46.17v-20.52c-9.18,12.96-25.39,22.14-45.64,22.14-34.83,0-58.33-24.03-58.33-64.26v-88.03h45.91v81.82c0,20.52,11.61,31.86,28.89,31.86s29.17-11.34,29.17-31.86v-81.82h46.17v150.67Z"/>
+    <path class="st1" d="M1028.04,549.5h-18.36v-38.34h18.36v-36.72h46.17v36.72h30.24v38.34h-30.24v60.48c0,8.91,3.78,12.69,14.04,12.69h16.47v39.15h-23.49c-31.32,0-53.19-13.23-53.19-52.38v-59.95Z"/>
+    <path class="st0" d="M1126.06,470.65c0-14.04,11.07-25.11,27.54-25.11s27.27,11.07,27.27,25.11-11.07,24.84-27.27,24.84-27.54-11.07-27.54-24.84ZM1130.38,511.16h46.17v150.67h-46.17v-150.67Z"/>
+    <path class="st0" d="M1217.33,549.5h-18.36v-38.34h18.36v-36.72h46.17v36.72h30.24v38.34h-30.24v60.48c0,8.91,3.78,12.69,14.04,12.69h16.47v39.15h-23.49c-31.32,0-53.19-13.23-53.19-52.38v-59.95Z"/>
+  </g>
+  <g>
+    <polygon class="st1" points="688.72 416.55 625.98 416.55 625.98 597.5 688.72 533.22 688.72 416.55"/>
+    <polygon class="st1" points="688.72 609.81 640.41 659.13 688.72 659.13 688.72 609.81"/>
+    <polygon class="st1" points="835.1 659.13 742.16 555.25 706.32 591.84 764 659.13 835.1 659.13"/>
+    <polygon class="st2" points="755.63 464.65 688.72 533.22 625.98 597.5 625.98 659.13 640.41 659.13 688.72 609.81 830.91 464.65 755.63 464.65"/>
+  </g>
+</svg>

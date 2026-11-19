@@ -14,6 +14,12 @@ class FilaCorte(BaseModel):
     canto_3: bool = False
     canto_4: bool = False
     rotar: bool = True
+    # Material propio de esta pieza (ej. el fondo de 5.5 mm de un mueble de
+    # melamina de 18 mm). Los tres en None = usa el material principal de
+    # la solicitud.
+    material: Optional[str] = None
+    material_id: Optional[int] = None
+    material_manual_id: Optional[int] = None
 
 
 class SolicitudCorteIn(BaseModel):
@@ -96,6 +102,18 @@ class MaterialManualIn(BaseModel):
         if v not in ("material", "servicio"):
             raise ValueError("categoria debe ser 'material' o 'servicio'")
         return v
+
+
+class EmpresaIn(BaseModel):
+    nombre: Optional[str] = None
+    telefono: Optional[str] = None
+    direccion: Optional[str] = None
+
+    @field_validator("nombre", "telefono", "direccion")
+    @classmethod
+    def limpiar(cls, v):
+        v = (v or "").strip()
+        return v or None
 
 
 class ConfiguracionMaquinaIn(BaseModel):

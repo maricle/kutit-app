@@ -21,6 +21,7 @@ from models import (
     CancelarIn,
     ConfiguracionMaquinaIn,
     DistribucionIn,
+    EmpresaIn,
     EtapaIn,
     FilaCorte,
     MaterialManualIn,
@@ -79,17 +80,61 @@ async def obtener_o_404(solicitud_id: int):
     return solicitud
 
 
-async def _preparar_solicitud_para_odoo(solicitud: dict) -> dict:
-    if solicitud.get("con_material") and solicitud.get("material_id"):
-        medida = await db.obtener_medida_material(solicitud["material_id"])
-        if medida and medida["ancho"] and medida["largo"]:
-            return {
-                **solicitud,
-                "material_odoo_id": solicitud["material_id"],
-                "material_ancho": medida["ancho"],
-                "material_largo": medida["largo"],
+def _grupos_por_material(solicitud: dict) -> list[dict]:
+    """Agrupa los cortes de una solicitud por material efectivo: el propio de
+    cada pieza si lo tiene (ej. el fondo de 5.5 mm), si no el material
+    principal de la solicitud. Si el cliente trae su propia placa
+    (con_material = false) todo va en un único grupo, sin material.
+
+    Cada grupo: {"material", "material_id", "material_manual_id", "cortes"},
+    en el orden en que aparece cada material por primera vez."""
+    principal = {
+        "material": solicitud.get("material"),
+        "material_id": solicitud.get("material_id"),
+        "material_manual_id": solicitud.get("material_manual_id"),
+    }
+    grupos: dict[tuple, dict] = {}
+    for c in solicitud["cortes"]:
+        propio = solicitud.get("con_material") and (
+            c.get("material_id") or c.get("material_manual_id") or c.get("material")
+        )
+        if propio:
+            mat = {
+                "material": c.get("material"),
+                "material_id": c.get("material_id"),
+                "material_manual_id": c.get("material_manual_id"),
             }
-    return solicitud
+        else:
+            mat = principal
+        if mat["material_id"]:
+            clave = ("odoo", mat["material_id"])
+        elif mat["material_manual_id"]:
+            clave = ("manual", mat["material_manual_id"])
+        else:
+            clave = ("nombre", mat["material"] or "")
+        grupos.setdefault(clave, {**mat, "cortes": []})["cortes"].append(c)
+    return list(grupos.values())
+
+
+async def _preparar_solicitud_para_odoo(solicitud: dict) -> dict:
+    """Agrega a la solicitud los materiales de Odoo con medida configurada
+    (uno por material del pedido), que odoo_client convierte en una línea
+    de placas cada uno."""
+    materiales_odoo = []
+    if solicitud.get("con_material"):
+        for grupo in _grupos_por_material(solicitud):
+            if not grupo["material_id"]:
+                continue
+            medida = await db.obtener_medida_material(grupo["material_id"])
+            if medida and medida["ancho"] and medida["largo"]:
+                materiales_odoo.append({
+                    "odoo_id": grupo["material_id"],
+                    "nombre": grupo["material"],
+                    "ancho": medida["ancho"],
+                    "largo": medida["largo"],
+                    "cortes": grupo["cortes"],
+                })
+    return {**solicitud, "materiales_odoo": materiales_odoo}
 
 
 ESTADOS_LABELS = {
@@ -423,9 +468,78 @@ async def configuracion_page(request: Request):
     if not sesion_activa(request):
         return templates.TemplateResponse(request, "login.html")
     configuracion = await db.obtener_configuracion_maquina()
+    empresa = await db.obtener_empresa()
     return templates.TemplateResponse(
-        request, "configuracion.html", {"configuracion": configuracion, "active_nav": "configuracion"}
+        request, "configuracion.html",
+        {"configuracion": configuracion, "empresa": empresa, "active_nav": "configuracion"},
     )
+
+
+# ---------------------------------------------------------------- datos de la empresa
+
+LOGO_DEFAULT = "static/img/clever-cnc-logo.png"
+LOGO_MAX_BYTES = 5 * 1024 * 1024
+LOGO_MAX_LADO_PX = 800
+
+
+def _normalizar_logo(contenido: bytes) -> bytes:
+    """Convierte el logo subido (PNG/JPG/WebP/GIF) a PNG de hasta 800 px de
+    lado, conservando la transparencia: así ocupa poco en la base y
+    matplotlib lo puede dibujar en el PDF sin depender del formato original."""
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        imagen = Image.open(io.BytesIO(contenido))
+        imagen.load()
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(status_code=400, detail="El archivo no es una imagen válida (usá PNG o JPG).")
+    imagen = imagen.convert("RGBA")
+    imagen.thumbnail((LOGO_MAX_LADO_PX, LOGO_MAX_LADO_PX))
+    salida = io.BytesIO()
+    imagen.save(salida, format="PNG", optimize=True)
+    return salida.getvalue()
+
+
+@app.get("/empresa/logo")
+async def logo_empresa():
+    """Logo cargado en Configuración, o el de Clever CNC si no hay ninguno.
+    Lo usan la barra lateral del panel y el encabezado del PDF."""
+    logo = await db.obtener_logo_empresa()
+    if not logo:
+        with open(LOGO_DEFAULT, "rb") as f:
+            logo = f.read()
+    return Response(content=logo, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/dashboard/configuracion/empresa", dependencies=[Depends(requerir_sesion)])
+async def guardar_empresa_endpoint(datos: EmpresaIn):
+    await db.guardar_datos_empresa(datos.nombre, datos.telefono, datos.direccion)
+    return {"ok": True}
+
+
+@app.post("/dashboard/configuracion/empresa/logo", dependencies=[Depends(requerir_sesion)])
+async def subir_logo_empresa_endpoint(logo: UploadFile = File(...)):
+    contenido = await logo.read()
+    if len(contenido) > LOGO_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="El logo es demasiado grande (máx 5 MB).")
+    png = await asyncio.to_thread(_normalizar_logo, contenido)
+    await db.guardar_logo_empresa(png)
+    return {"ok": True}
+
+
+@app.delete("/dashboard/configuracion/empresa/logo", dependencies=[Depends(requerir_sesion)])
+async def eliminar_logo_empresa_endpoint():
+    await db.guardar_logo_empresa(None)
+    return {"ok": True}
+
+
+async def _empresa_para_pdf() -> dict:
+    empresa = await db.obtener_empresa()
+    logo = await db.obtener_logo_empresa()
+    if not logo:
+        with open(LOGO_DEFAULT, "rb") as f:
+            logo = f.read()
+    return {**empresa, "logo": logo}
 
 
 @app.post("/dashboard/configuracion", dependencies=[Depends(requerir_sesion)])
@@ -483,18 +597,17 @@ async def nueva_solicitud_page(request: Request):
     if not sesion_activa(request):
         return templates.TemplateResponse(request, "login.html")
 
-    try:
-        materiales = await asyncio.to_thread(odoo_client.listar_materiales)
-    except odoo_client.OdooError:
-        materiales = []
-    if not materiales:
-        materiales = [{"id": None, "nombre": "MDF"}, {"id": None, "nombre": "Acrilico"}]
-    materiales_manuales = [m for m in await db.listar_materiales_manuales() if m["habilitado"]]
+    materiales, materiales_manuales = await _materiales_para_panel()
 
     return templates.TemplateResponse(
         request,
         "nueva_solicitud.html",
-        {"materiales": materiales, "materiales_manuales": materiales_manuales, "active_nav": "nueva"},
+        {
+            "materiales": materiales,
+            "materiales_manuales": materiales_manuales,
+            "opciones_material": _opciones_material(materiales, materiales_manuales),
+            "active_nav": "nueva",
+        },
     )
 
 
@@ -521,13 +634,48 @@ async def _medida_material(material_id: int | None, material_manual_id: int | No
     return None
 
 
-async def _medida_material_de_solicitud(solicitud: dict) -> tuple[int, int, bool] | None:
-    """Ancho/largo (mm) y si tiene veta, de la placa elegida en la
-    solicitud, si tiene una medida configurada en el panel de precios.
-    None si no aplica."""
+async def _grupos_con_medida(solicitud: dict) -> tuple[list[dict], list[str]]:
+    """Grupos por material (ver _grupos_por_material) que tienen medida de
+    placa configurada en el panel de precios — cada uno con su "medida"
+    (ancho, largo, tiene_veta) —, y los nombres de los materiales que no la
+    tienen (y por lo tanto no se pueden calcular)."""
     if not solicitud.get("con_material"):
-        return None
-    return await _medida_material(solicitud.get("material_id"), solicitud.get("material_manual_id"))
+        return [], []
+    con_medida, sin_medida = [], []
+    for grupo in _grupos_por_material(solicitud):
+        medida = await _medida_material(grupo["material_id"], grupo["material_manual_id"])
+        if medida:
+            con_medida.append({**grupo, "medida": medida})
+        else:
+            sin_medida.append(grupo["material"] or "sin material")
+    return con_medida, sin_medida
+
+
+def _opciones_material(materiales: list[dict], materiales_manuales: list[dict]) -> list[dict]:
+    """Materiales para los selects del panel (material principal y material
+    de cada pieza), en el formato que usa static/panel_lineas.js."""
+    opciones = [
+        {"nombre": m["nombre"], "id": m.get("id"), "manual_id": None, "grupo": "Odoo"}
+        for m in materiales
+    ]
+    opciones += [
+        {"nombre": m["nombre"], "id": None, "manual_id": m["id"], "grupo": "Propios"}
+        for m in materiales_manuales
+    ]
+    return opciones
+
+
+async def _materiales_para_panel() -> tuple[list[dict], list[dict]]:
+    try:
+        materiales = await asyncio.to_thread(odoo_client.listar_materiales)
+    except odoo_client.OdooError:
+        materiales = []
+    if not materiales:
+        materiales = [{"id": None, "nombre": "MDF"}, {"id": None, "nombre": "Acrilico"}]
+    materiales_manuales = [
+        m for m in await db.listar_materiales_manuales() if m["habilitado"] and m["categoria"] == "material"
+    ]
+    return materiales, materiales_manuales
 
 
 @app.get("/dashboard/solicitudes/{solicitud_id}", response_class=HTMLResponse)
@@ -536,16 +684,14 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
         return templates.TemplateResponse(request, "login.html")
     solicitud = await obtener_o_404(solicitud_id)
 
-    try:
-        materiales = await asyncio.to_thread(odoo_client.listar_materiales)
-    except odoo_client.OdooError:
-        materiales = []
-    if not materiales:
-        materiales = [{"id": None, "nombre": "MDF"}, {"id": None, "nombre": "Acrilico"}]
-    materiales_manuales = [m for m in await db.listar_materiales_manuales() if m["habilitado"]]
+    materiales, materiales_manuales = await _materiales_para_panel()
 
-    medida = await _medida_material_de_solicitud(solicitud)
-    placas_necesarias = calculos.cantidad_placas(solicitud["cortes"], medida[0], medida[1]) if medida else None
+    grupos, sin_medida = await _grupos_con_medida(solicitud)
+    placas_por_material = [
+        {"material": g["material"], "placas": calculos.cantidad_placas(g["cortes"], g["medida"][0], g["medida"][1])}
+        for g in grupos
+    ]
+    placas_necesarias = sum(p["placas"] for p in placas_por_material) if grupos else None
 
     pedidos_anteriores = await db.listar_solicitudes_por_telefono(solicitud["telefono"], solicitud_id)
     for p in pedidos_anteriores:
@@ -560,8 +706,18 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
             "solicitud": solicitud,
             "materiales": materiales,
             "materiales_manuales": materiales_manuales,
+            "opciones_material": _opciones_material(materiales, materiales_manuales),
+            "cortes_json": [
+                {k: c[k] for k in (
+                    "descripcion", "cantidad", "alto", "ancho", "canto_1", "canto_2", "canto_3", "canto_4",
+                    "rotar", "material", "material_id", "material_manual_id",
+                )}
+                for c in solicitud["cortes"]
+            ],
             "placas_necesarias": placas_necesarias,
-            "tiene_medida_material": medida is not None,
+            "placas_por_material": placas_por_material,
+            "materiales_sin_medida": sin_medida,
+            "tiene_medida_material": bool(grupos),
             "pedidos_anteriores": pedidos_anteriores,
             "plano_generado": plano_generado,
             "estado_label": ESTADOS_LABELS.get(solicitud["estado"], solicitud["estado"]),
@@ -583,13 +739,17 @@ async def csv_solicitud(solicitud_id: int):
     solicitud = await obtener_o_404(solicitud_id)
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["descripcion", "cantidad", "largo", "ancho", "l1", "l2", "a1", "a2", "rotar"])
+    writer.writerow(["descripcion", "cantidad", "largo", "ancho", "l1", "l2", "a1", "a2", "rotar", "material"])
     for c in solicitud["cortes"]:
+        if solicitud.get("con_material"):
+            material = c.get("material") or solicitud.get("material") or ""
+        else:
+            material = "placa del cliente"
         writer.writerow([
             c["descripcion"], c["cantidad"], c["alto"], c["ancho"],
             str(bool(c["canto_1"])).lower(), str(bool(c["canto_2"])).lower(),
             str(bool(c["canto_3"])).lower(), str(bool(c["canto_4"])).lower(),
-            str(bool(c["rotar"])).lower(),
+            str(bool(c["rotar"])).lower(), material,
         ])
     return Response(
         content=buffer.getvalue(),
@@ -654,46 +814,55 @@ async def enviar_a_odoo(solicitud_id: int):
 
 # ---------------------------------------------------------------- plano de corte (panel interno)
 
-async def _calcular_plano(solicitud_id: int) -> optimizador.Resultado:
+async def _calcular_plano(solicitud_id: int) -> tuple[list[tuple[str | None, optimizador.Resultado]], list[str]]:
+    """Corre el nesting por separado para cada material del pedido (nunca se
+    mezclan piezas de distinto material en una misma placa). Devuelve
+    [(nombre de material, Resultado)] y los materiales que quedaron afuera
+    por no tener medida de placa configurada."""
     solicitud = await obtener_o_404(solicitud_id)
-    medida = await _medida_material_de_solicitud(solicitud)
-    if not medida:
+    grupos, sin_medida = await _grupos_con_medida(solicitud)
+    if not grupos:
         raise HTTPException(
             status_code=400,
             detail="Esta solicitud no tiene un material con medida configurada — no se puede calcular el plano.",
         )
-    ancho, largo, tiene_veta = medida
     maquina = await db.obtener_configuracion_maquina()
     espesor_canto = (
         float(solicitud["espesor_canto_mm"])
         if solicitud.get("espesor_canto_mm") is not None
         else float(maquina["espesor_canto_default_mm"])
     )
-    try:
-        return await asyncio.to_thread(
-            optimizador.calcular_resultado,
-            solicitud["cortes"], ancho, largo,
-            kerf_mm=float(maquina["kerf_mm"]),
-            margen_mm=float(maquina["margen_mm"]),
-            modo_canto=maquina["modo_canto"],
-            espesor_canto_mm=espesor_canto,
-            canto_umbral_mm=float(maquina["canto_umbral_mm"]),
-            tiene_veta=tiene_veta,
-            numero_orden=str(solicitud_id), cliente=solicitud["contacto"],
-            fecha=str(solicitud["creado_en"].date()) if solicitud.get("creado_en") else "-",
-        )
-    except optimizador.OptimizadorError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    resultados = []
+    for grupo in grupos:
+        ancho, largo, tiene_veta = grupo["medida"]
+        try:
+            resultado = await asyncio.to_thread(
+                optimizador.calcular_resultado,
+                grupo["cortes"], ancho, largo,
+                kerf_mm=float(maquina["kerf_mm"]),
+                margen_mm=float(maquina["margen_mm"]),
+                modo_canto=maquina["modo_canto"],
+                espesor_canto_mm=espesor_canto,
+                canto_umbral_mm=float(maquina["canto_umbral_mm"]),
+                tiene_veta=tiene_veta,
+                numero_orden=str(solicitud_id), cliente=solicitud["contacto"],
+                fecha=str(solicitud["creado_en"].date()) if solicitud.get("creado_en") else "-",
+            )
+        except optimizador.OptimizadorError as exc:
+            raise HTTPException(status_code=400, detail=f"{grupo['material'] or 'Material'}: {exc}")
+        resultados.append((grupo["material"], resultado))
+    return resultados, sin_medida
 
 
-def _generar_archivos_plano(resultado: optimizador.Resultado) -> tuple[bytes, bytes, bytes | None]:
-    """Genera los tres archivos descargables de una sola vez, a partir del
-    mismo Resultado ya calculado — se llama una sola vez por cálculo (ver
-    calcular_plano_endpoint) en vez de una vez por descarga."""
+def _generar_archivos_plano(grupos, empresa: dict | None = None) -> tuple[bytes, bytes, bytes | None]:
+    """Genera los tres archivos descargables de una sola vez, a partir de
+    los Resultados ya calculados (uno por material) — se llama una sola vez
+    por cálculo (ver calcular_plano_endpoint) en vez de una vez por
+    descarga."""
     return (
-        optimizador.generar_dxf_zip(resultado),
-        optimizador.generar_pdf(resultado),
-        optimizador.generar_etiquetas_pdf(resultado),
+        optimizador.generar_dxf_zip(grupos),
+        optimizador.generar_pdf(grupos, empresa),
+        optimizador.generar_etiquetas_pdf(grupos),
     )
 
 
@@ -710,10 +879,12 @@ def _resumen_sin_imagenes(resumen: dict) -> dict:
 
 @app.post("/dashboard/solicitudes/{solicitud_id}/plano", dependencies=[Depends(requerir_sesion)])
 async def calcular_plano_endpoint(solicitud_id: int):
-    resultado = await _calcular_plano(solicitud_id)
-    resumen = optimizador.resultado_a_resumen(resultado)
+    grupos, sin_medida = await _calcular_plano(solicitud_id)
+    resumen = await asyncio.to_thread(optimizador.resumen_de_grupos, grupos)
+    resumen["materiales_sin_medida"] = sin_medida
 
-    dxf_zip, pdf, etiquetas_pdf = await asyncio.to_thread(_generar_archivos_plano, resultado)
+    empresa = await _empresa_para_pdf()
+    dxf_zip, pdf, etiquetas_pdf = await asyncio.to_thread(_generar_archivos_plano, grupos, empresa)
     await db.guardar_plano_generado(solicitud_id, _resumen_sin_imagenes(resumen), dxf_zip, pdf, etiquetas_pdf)
 
     return resumen

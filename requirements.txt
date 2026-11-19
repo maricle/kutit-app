@@ -8,3 +8,4 @@ asyncpg>=0.29
 anthropic>=1.0
 ezdxf>=1.1
 matplotlib>=3.7
+pillow>=10.0

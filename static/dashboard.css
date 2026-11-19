@@ -65,3 +65,60 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
 .kanban-col-body{ max-height:68vh; overflow-y:auto; }
 .orden-card{ box-shadow:0 .1rem .5rem 0 rgba(58,59,69,.1); }
 .orden-meta{ font-size:.78rem; }
+
+/* ── Tabla de piezas (static/panel_lineas.js) ── */
+#tablaLineas .l-material{ min-width:150px; }
+#tablaLineas.sin-material .col-material{ display:none; }
+
+/* ── Vista previa de placas: clic para agrandar (ver static/visor_placas.js) ── */
+.placa-ampliable{ cursor:zoom-in; }
+
+/* ── Marca: logo de Kutit arriba, logo del cliente (Clever CNC) abajo ──
+   La barra mide 14rem en escritorio y 6.5rem en celular o cuando se
+   achica con el botón (.toggled): ancha = logo completo, angosta = la "K". */
+.sidebar .sidebar-brand{ height:auto; padding:1rem .75rem; }
+.kutit-brand{
+  display:flex; align-items:center; justify-content:center;
+  background:#fff; border-radius:10px; padding:.45rem .8rem;
+  box-shadow:0 1px 4px rgba(0,0,0,.35);
+}
+.kutit-logo-completo{ height:38px; width:auto; display:block; }
+.kutit-logo-icono{ height:38px; width:38px; display:none; }
+
+.sidebar-cliente{
+  margin-top:auto;               /* empuja el bloque al fondo de la barra */
+  list-style:none;
+  padding:1.25rem 1rem 1.5rem;
+  display:flex; flex-direction:column; align-items:flex-start; gap:.4rem;
+}
+.sidebar-cliente-label{
+  font-family:"Montserrat","Open Sans",sans-serif; font-size:.65rem; font-weight:700;
+  letter-spacing:.08em; text-transform:uppercase; color:rgba(255,255,255,.55);
+}
+.sidebar-cliente img{ max-width:100%; width:auto; max-height:84px; height:auto; display:block; object-fit:contain; }
+
+@media (min-width:768px){
+  .sidebar.toggled .kutit-brand{ padding:.4rem; }
+  .sidebar.toggled .kutit-logo-completo{ display:none; }
+  .sidebar.toggled .kutit-logo-icono{ display:block; }
+  .sidebar.toggled .sidebar-cliente{ align-items:center; padding:1rem .5rem 1.25rem; }
+  .sidebar.toggled .sidebar-cliente img{ max-height:48px; }
+}
+@media (max-width:767.98px){
+  .kutit-brand{ padding:.4rem; }
+  .kutit-logo-completo{ display:none; }
+  .kutit-logo-icono{ display:block; }
+  .sidebar-cliente{ align-items:center; padding:1rem .5rem 1.25rem; }
+  .sidebar-cliente img{ max-height:48px; }
+}
+
+/* ── login ── */
+.login-logo{ height:56px; width:auto; }
+.login-cliente-logo{ max-width:140px; max-height:56px; margin-top:.25rem; object-fit:contain; }
+
+/* ── Configuración: vista previa del logo de la empresa ── */
+.empresa-logo-preview{
+  width:100%; max-width:220px; height:120px; border:1px dashed #c8c8c8; border-radius:8px;
+  display:flex; align-items:center; justify-content:center; background:#fafafa; padding:8px;
+}
+.empresa-logo-preview img{ max-width:100%; max-height:100%; object-fit:contain; }

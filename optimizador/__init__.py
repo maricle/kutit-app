@@ -20,4 +20,5 @@ from .servicio import (  # noqa: E402,F401
     generar_etiquetas_pdf,
     generar_pdf,
     resultado_a_resumen,
+    resumen_de_grupos,
 )
