@@ -173,8 +173,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/panel_lineas.js"></script>
-<script src="/static/visor_placas.js"></script>
+<script src="/static/panel_lineas.js?v={{ static_v }}"></script>
+<script src="/static/visor_placas.js?v={{ static_v }}"></script>
 <script>
 const tablaLineas = PanelLineas.crear({
   tbody: document.querySelector('#tablaLineas tbody'),

@@ -1,6 +1,7 @@
 import asyncio
 import csv
 import io
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, Form, File, UploadFile
@@ -49,6 +50,9 @@ app.add_middleware(
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
+# Versión de los archivos estáticos: cambia en cada arranque (cada deploy), así
+# el navegador no sigue usando un CSS/JS viejo de su caché.
+templates.env.globals["static_v"] = str(int(time.time()))
 
 
 def sesion_activa(request: Request) -> bool:
