@@ -72,6 +72,13 @@
 {% block scripts %}
 <script src="/static/panel_lineas.js?v={{ static_v }}"></script>
 <script>
+// Fecha de hoy por defecto (fecha local del navegador, no UTC).
+(function(){
+  const hoy = new Date();
+  const p = n => String(n).padStart(2, '0');
+  document.getElementById('fecha').value = `${hoy.getFullYear()}-${p(hoy.getMonth() + 1)}-${p(hoy.getDate())}`;
+})();
+
 const tablaLineas = PanelLineas.crear({
   tbody: document.querySelector('#tablaLineas tbody'),
   opciones: {{ opciones_material | tojson }},

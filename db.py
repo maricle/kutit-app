@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import asyncpg
@@ -182,6 +183,12 @@ async def _insertar_linea(con, solicitud_id: int, c) -> None:
     )
 
 
+def _hoy_argentina() -> str:
+    """Fecha de hoy en Argentina (UTC-3, sin horario de verano) como YYYY-MM-DD.
+    El servidor corre en UTC: sin esto, después de las 21 h saldría mañana."""
+    return (datetime.now(timezone.utc) - timedelta(hours=3)).date().isoformat()
+
+
 async def crear_solicitud(datos) -> int:
     pool = await get_pool()
     async with pool.acquire() as con, con.transaction():
@@ -190,7 +197,7 @@ async def crear_solicitud(datos) -> int:
                (contacto, telefono, email, fecha, con_material, material, material_id, material_manual_id, estado)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'esperando_confirmacion_whatsapp')
                RETURNING id""",
-            datos.contacto, datos.telefono, datos.email, datos.fecha,
+            datos.contacto, datos.telefono, datos.email, datos.fecha or _hoy_argentina(),
             int(datos.con_material), datos.material, datos.material_id, datos.material_manual_id,
         )
         for c in datos.cortes:
