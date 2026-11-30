@@ -172,6 +172,7 @@ def _encabezado_empresa(fig, ax, empresa: dict | None) -> None:
 
 def _pagina_cabecera(
     fig, resultado: Resultado, config: Config, material: str | None = None, empresa: dict | None = None,
+    para_cliente: bool = False,
 ) -> None:
     ax = fig.add_axes((0, 0, 1, 1))
     ax.axis("off")
@@ -201,7 +202,8 @@ def _pagina_cabecera(
         y -= paso
 
     y = _tabla_cortes(ax, y - 0.02, resultado)
-    y = _tabla_metricas(ax, y, resultado)
+    if not para_cliente:  # metros y cantidad de cortes: datos de facturación internos
+        y = _tabla_metricas(ax, y, resultado)
 
     ax.text(
         _X0, max(y, 0.02),
@@ -211,7 +213,9 @@ def _pagina_cabecera(
     )
 
 
-def generar_pdf_bytes(grupos: list[tuple[str | None, Resultado]], empresa: dict | None = None) -> bytes:
+def generar_pdf_bytes(
+    grupos: list[tuple[str | None, Resultado]], empresa: dict | None = None, para_cliente: bool = False,
+) -> bytes:
     """Genera el PDF de la orden de corte en memoria y devuelve los bytes.
 
     `grupos` es una lista de (nombre de material, Resultado): un pedido
@@ -219,7 +223,9 @@ def generar_pdf_bytes(grupos: list[tuple[str | None, Resultado]], empresa: dict 
     5.5 mm), cada uno con su propio nesting. Cada material arranca con su
     página de cabecera seguida de sus placas, todo en un mismo PDF.
     `empresa`: {nombre, telefono, direccion, logo (PNG)} para el
-    encabezado — ver _encabezado_empresa."""
+    encabezado — ver _encabezado_empresa.
+    `para_cliente`: misma orden y mismas placas, sin las métricas con las
+    que se factura el corte."""
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
 
@@ -230,7 +236,7 @@ def generar_pdf_bytes(grupos: list[tuple[str | None, Resultado]], empresa: dict 
             colores_grupo = colores.asignar_colores_grupo(resultado)
 
             fig = plt.figure(figsize=(8.27, 11.69))
-            _pagina_cabecera(fig, resultado, resultado.config, material, empresa)
+            _pagina_cabecera(fig, resultado, resultado.config, material, empresa, para_cliente)
             pdf.savefig(fig)
             plt.close(fig)
 

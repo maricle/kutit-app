@@ -1,7 +1,11 @@
 import asyncio
 import csv
+import hashlib
+import hmac
 import io
+import json
 import time
+import weakref
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, Form, File, UploadFile
@@ -14,6 +18,7 @@ from pydantic import ValidationError
 import calculos
 import config
 import db
+import formas
 import odoo_client
 import optimizador
 import security
@@ -196,9 +201,15 @@ async def crear_solicitud_endpoint(request: Request):
         datos = SolicitudCorteIn.model_validate(payload)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors())
+    for c in datos.cortes:
+        c.forma = None  # las piezas con forma (DXF) se cargan solo desde el panel interno
 
     solicitud_id = await _crear_solicitud(datos)
-    return {"ok": True, "id": solicitud_id, "estado": "esperando_confirmacion_whatsapp"}
+    solicitud = await db.obtener_solicitud(solicitud_id)
+    return {
+        "ok": True, "id": solicitud_id, "estado": "esperando_confirmacion_whatsapp",
+        "url": _url_cliente(solicitud),
+    }
 
 
 @app.get("/health")
@@ -270,7 +281,7 @@ async def calcular_distribucion_endpoint(datos: DistribucionIn):
     los que después se va a cortar, no una estimación aparte. La única
     diferencia con el panel interno es que acá no se generan DXF/PDF/
     etiquetas: el cliente solo confirma distribución y precio."""
-    cortes = [c.model_dump() for c in datos.cortes if not fila_vacia(c)]
+    cortes = [{**c.model_dump(), "forma": None} for c in datos.cortes if not fila_vacia(c)]
     if not cortes:
         raise HTTPException(status_code=400, detail="Agregá al menos un corte")
     if datos.ancho_placa <= 0 or datos.largo_placa <= 0:
@@ -302,8 +313,67 @@ async def extraer_piezas_publico_endpoint(imagen: UploadFile = File(...)):
     return await _extraer_piezas_de_imagen(imagen)
 
 
+def _url_cliente(solicitud: dict) -> str:
+    return f"/pedido/{solicitud['id']}?t={solicitud['token_publico']}"
+
+
+def _token_cliente_valido(solicitud: dict, token: str) -> bool:
+    esperado = solicitud.get("token_publico") or ""
+    return bool(esperado) and hmac.compare_digest(esperado.encode(), token.encode())
+
+
+async def _solicitud_de_cliente(solicitud_id: int, t: str = "") -> dict:
+    """Los números de pedido son correlativos (se pueden adivinar), así que
+    el plano y sus archivos exigen la clave del enlace. Responde lo mismo si
+    el pedido no existe o si la clave está mal, para no revelar cuáles hay."""
+    solicitud = await db.obtener_solicitud(solicitud_id)
+    if not solicitud or not _token_cliente_valido(solicitud, t):
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    return solicitud
+
+
+_SIN_CACHE = {"Cache-Control": "private, no-store"}
+
+
+@app.get("/pedido/{solicitud_id}/plano")
+async def plano_cliente_endpoint(response: Response, solicitud: dict = Depends(_solicitud_de_cliente)):
+    """Plano de corte para el cliente: solo lo que necesita ver, sin los
+    datos internos del resumen."""
+    response.headers.update(_SIN_CACHE)
+    plano, motivo = await _plano_para_cliente(solicitud)
+    if not plano:
+        return {"disponible": False, "motivo": motivo}
+    resumen = plano["resumen"]
+    imagenes = await db.obtener_plano_imagenes(solicitud["id"])
+    return {
+        "disponible": True,
+        "num_placas": resumen["num_placas"],
+        "total_piezas": resumen["total_piezas"],
+        "aprovechamiento": resumen["aprovechamiento"],
+        "materiales_sin_medida": resumen.get("materiales_sin_medida", []),
+        "placas": _placas_con_imagenes(resumen, imagenes),
+    }
+
+
+@app.get("/pedido/{solicitud_id}/plano/pdf")
+async def plano_cliente_pdf_endpoint(solicitud: dict = Depends(_solicitud_de_cliente)):
+    """El cliente solo descarga el PDF con las placas. El DXF (archivo de
+    corte) y las etiquetas son del taller: solo desde el panel interno."""
+    plano, motivo = await _plano_para_cliente(solicitud)
+    if not plano:
+        raise HTTPException(status_code=409, detail=motivo)
+    contenido = await _plano_archivo_o_404(solicitud["id"], "pdf_cliente")
+    return Response(
+        content=contenido, media_type="application/pdf",
+        headers={
+            **_SIN_CACHE,
+            "Content-Disposition": f'attachment; filename="pedido-{solicitud["id"]}-plano-de-corte.pdf"',
+        },
+    )
+
+
 @app.get("/pedido/{solicitud_id}", response_class=HTMLResponse)
-async def ver_pedido(request: Request, solicitud_id: int):
+async def ver_pedido(request: Request, solicitud_id: int, t: str = ""):
     solicitud = await db.obtener_solicitud(solicitud_id)
     if not solicitud:
         return templates.TemplateResponse(
@@ -318,6 +388,7 @@ async def ver_pedido(request: Request, solicitud_id: int):
             "etapa_label": ETAPAS_LABELS.get(solicitud["etapa_produccion"]),
             "whatsapp_number": config.WHATSAPP_NUMBER,
             "clever_site_url": config.CLEVER_SITE_URL,
+            "token": t if _token_cliente_valido(solicitud, t) else None,
         },
     )
 
@@ -338,6 +409,38 @@ async def dashboard(request: Request):
         "canceladas": [s for s in solicitudes if s["estado"] == "cancelada"],
     }
     return templates.TemplateResponse(request, "dashboard.html", {"grupos": grupos, "active_nav": "panel"})
+
+
+def _clave_cliente(solicitud: dict) -> str:
+    """Identifica al cliente por su teléfono, sin importar cómo se escribió
+    ("379 4-123456" y "3794123456" son el mismo)."""
+    telefono = solicitud["telefono"] or ""
+    return "".join(filter(str.isdigit, telefono)) or telefono.strip().lower()
+
+
+@app.get("/dashboard/historial", response_class=HTMLResponse)
+async def historial_page(request: Request, pedido: int | None = None):
+    """Todos los pedidos, o solo los del cliente de `pedido`. Se filtra por
+    número de pedido para no dejar el teléfono del cliente en la URL."""
+    if not sesion_activa(request):
+        return templates.TemplateResponse(request, "login.html")
+
+    solicitudes = await db.listar_solicitudes()
+    cliente = None
+    if pedido is not None:
+        cliente = next((s for s in solicitudes if s["id"] == pedido), None)
+        if cliente is None:
+            raise HTTPException(status_code=404, detail="Solicitud no encontrada")
+        clave = _clave_cliente(cliente)
+        solicitudes = [s for s in solicitudes if _clave_cliente(s) == clave]
+    for s in solicitudes:
+        s["telefono_digitos"] = "".join(filter(str.isdigit, s["telefono"] or ""))
+        s["estado_label"] = ESTADOS_LABELS.get(s["estado"], s["estado"])
+        s["etapa_label"] = ETAPAS_LABELS.get(s["etapa_produccion"])
+    return templates.TemplateResponse(
+        request, "historial.html",
+        {"solicitudes": solicitudes, "cliente": cliente, "active_nav": "historial"},
+    )
 
 
 async def _lista_precios() -> tuple[list[dict], str | None]:
@@ -572,6 +675,18 @@ async def extraer_piezas_endpoint(imagen: UploadFile = File(...)):
     return await _extraer_piezas_de_imagen(imagen)
 
 
+@app.post("/dashboard/importar-dxf", dependencies=[Depends(requerir_sesion)])
+async def importar_dxf_endpoint(archivo: UploadFile = File(...)):
+    """Separa un DXF en piezas (contorno + calados), agrupa las iguales y
+    las devuelve como líneas de corte con su `forma`, listas para sumar a
+    la tabla del panel. No guarda nada: se guarda con la solicitud."""
+    contenido = await archivo.read(formas.MAX_BYTES_DXF + 1)
+    try:
+        return await asyncio.to_thread(formas.analizar_dxf, contenido, archivo.filename or "")
+    except formas.DxfError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @app.post("/dashboard/login")
 async def dashboard_login(request: Request, api_key: str = Form(...)):
     if not security.api_key_valida(api_key):
@@ -697,10 +812,6 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
     ]
     placas_necesarias = sum(p["placas"] for p in placas_por_material) if grupos else None
 
-    pedidos_anteriores = await db.listar_solicitudes_por_telefono(solicitud["telefono"], solicitud_id)
-    for p in pedidos_anteriores:
-        p["estado_label"] = ESTADOS_LABELS.get(p["estado"], p["estado"])
-
     plano_generado = await db.obtener_plano_resumen(solicitud_id)
 
     return templates.TemplateResponse(
@@ -714,7 +825,7 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
             "cortes_json": [
                 {k: c[k] for k in (
                     "descripcion", "cantidad", "alto", "ancho", "canto_1", "canto_2", "canto_3", "canto_4",
-                    "rotar", "material", "material_id", "material_manual_id",
+                    "rotar", "material", "material_id", "material_manual_id", "forma",
                 )}
                 for c in solicitud["cortes"]
             ],
@@ -722,8 +833,10 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
             "placas_por_material": placas_por_material,
             "materiales_sin_medida": sin_medida,
             "tiene_medida_material": bool(grupos),
-            "pedidos_anteriores": pedidos_anteriores,
             "plano_generado": plano_generado,
+            "plano_desactualizado": bool(plano_generado) and plano_generado["huella"] != _huella_plano(solicitud),
+            "calcular_automatico": bool(grupos) and not plano_generado and solicitud["estado"] != "cancelada",
+            "url_cliente": _url_cliente(solicitud),
             "estado_label": ESTADOS_LABELS.get(solicitud["estado"], solicitud["estado"]),
             "etapa_label": ETAPAS_LABELS.get(solicitud["etapa_produccion"]),
             "active_nav": "panel",
@@ -858,8 +971,8 @@ async def _calcular_plano(solicitud_id: int) -> tuple[list[tuple[str | None, opt
     return resultados, sin_medida
 
 
-def _generar_archivos_plano(grupos, empresa: dict | None = None) -> tuple[bytes, bytes, bytes | None]:
-    """Genera los tres archivos descargables de una sola vez, a partir de
+def _generar_archivos_plano(grupos, empresa: dict | None = None) -> tuple[bytes, bytes, bytes | None, bytes]:
+    """Genera los archivos descargables (el último, el PDF para el cliente) de una sola vez, a partir de
     los Resultados ya calculados (uno por material) — se llama una sola vez
     por cálculo (ver calcular_plano_endpoint) en vez de una vez por
     descarga."""
@@ -867,14 +980,104 @@ def _generar_archivos_plano(grupos, empresa: dict | None = None) -> tuple[bytes,
         optimizador.generar_dxf_zip(grupos),
         optimizador.generar_pdf(grupos, empresa),
         optimizador.generar_etiquetas_pdf(grupos),
+        optimizador.generar_pdf(grupos, empresa, para_cliente=True),
     )
 
 
+_CAMPOS_HUELLA_CORTE = (
+    "descripcion", "cantidad", "alto", "ancho", "canto_1", "canto_2", "canto_3", "canto_4",
+    "rotar", "material", "material_id", "material_manual_id", "forma",
+)
+
+
+def _huella_plano(solicitud: dict) -> str:
+    """Identifica el contenido del pedido que determina el plano. Si cambia
+    (se editó una pieza o un material), el plano guardado quedó viejo. No
+    incluye la configuración de máquina ni la medida de placa a propósito:
+    cambiarlas no invalida los planos de pedidos ya calculados."""
+    espesor = solicitud.get("espesor_canto_mm")
+    datos = {
+        "con_material": bool(solicitud.get("con_material")),
+        "material": solicitud.get("material"),
+        "material_id": solicitud.get("material_id"),
+        "material_manual_id": solicitud.get("material_manual_id"),
+        "espesor_canto_mm": float(espesor) if espesor is not None else None,
+        "cortes": [{k: c.get(k) for k in _CAMPOS_HUELLA_CORTE} for c in solicitud["cortes"]],
+    }
+    return hashlib.sha256(json.dumps(datos, sort_keys=True).encode()).hexdigest()
+
+
+def _placas_con_imagenes(resumen: dict, imagenes: list[str]) -> list[dict]:
+    if len(imagenes) != len(resumen["placas"]):
+        return []
+    return [{**p, "imagen_base64": img} for p, img in zip(resumen["placas"], imagenes)]
+
+
+async def _generar_y_guardar_plano(solicitud: dict) -> dict:
+    # La huella es la del pedido leído ANTES de calcular: si alguien lo edita
+    # mientras tanto, el plano queda marcado como desactualizado.
+    huella = _huella_plano(solicitud)
+    grupos, sin_medida = await _calcular_plano(solicitud["id"])
+    resumen = await asyncio.to_thread(optimizador.resumen_de_grupos, grupos)
+    resumen["materiales_sin_medida"] = sin_medida
+
+    empresa = await _empresa_para_pdf()
+    dxf_zip, pdf, etiquetas_pdf, pdf_cliente = await asyncio.to_thread(_generar_archivos_plano, grupos, empresa)
+    await db.guardar_plano_generado(
+        solicitud["id"], _resumen_sin_imagenes(resumen), dxf_zip, pdf, etiquetas_pdf,
+        [p["imagen_base64"] for p in resumen["placas"]], huella, pdf_cliente,
+    )
+    return resumen
+
+
+# Un candado por pedido: si el cliente recarga la página mientras se calcula
+# el plano, la segunda visita espera el resultado en vez de recalcularlo.
+_candados_plano: weakref.WeakValueDictionary[int, asyncio.Lock] = weakref.WeakValueDictionary()
+
+
+def _candado_plano(solicitud_id: int) -> asyncio.Lock:
+    candado = _candados_plano.get(solicitud_id)
+    if candado is None:
+        candado = _candados_plano[solicitud_id] = asyncio.Lock()
+    return candado
+
+
+async def _plano_guardado(solicitud_id: int) -> dict | None:
+    """Resumen + imágenes del último plano calculado, sin recalcular nada."""
+    plano = await db.obtener_plano_resumen(solicitud_id)
+    if not plano:
+        return None
+    imagenes = await db.obtener_plano_imagenes(solicitud_id)
+    return {**plano["resumen"], "placas": _placas_con_imagenes(plano["resumen"], imagenes)}
+
+
+async def _plano_para_cliente(solicitud: dict) -> tuple[dict | None, str | None]:
+    """(plano, None) si hay un plano al día para mostrarle al cliente, o
+    (None, motivo). Si todavía no hay ninguno lo calcula, pero NUNCA
+    reemplaza uno existente: ese archivo puede estar usándose en el taller,
+    y solo el personal lo recalcula."""
+    if solicitud["estado"] == "cancelada":
+        return None, "Este pedido está cancelado."
+
+    async with _candado_plano(solicitud["id"]):
+        plano = await db.obtener_plano_resumen(solicitud["id"])
+        if plano is None:
+            try:
+                await _generar_y_guardar_plano(solicitud)
+            except HTTPException:
+                # El detalle es para el personal (ej. falta la medida de placa).
+                return None, "El plano de corte todavía no está listo. Te avisamos por WhatsApp."
+            plano = await db.obtener_plano_resumen(solicitud["id"])
+
+    if plano is None or plano["huella"] != _huella_plano(solicitud):
+        return None, "Estamos actualizando el plano de corte de tu pedido. Volvé a entrar más tarde."
+    return plano, None
+
+
 def _resumen_sin_imagenes(resumen: dict) -> dict:
-    """Copia de `resumen` sin el PNG de cada placa — es lo que se persiste
-    en `planos_generados.resumen` para mostrar un resumen sin recalcular;
-    las imágenes son baratas de regenerar bajo demanda cuando sí hace falta
-    recalcular el plano."""
+    """Copia de `resumen` sin el PNG de cada placa: es lo que se persiste en
+    `planos_generados.resumen`. Las imágenes van en su propia columna, para
+    no cargarlas cada vez que se lee el resumen."""
     return {
         **resumen,
         "placas": [{k: v for k, v in p.items() if k != "imagen_base64"} for p in resumen["placas"]],
@@ -882,16 +1085,24 @@ def _resumen_sin_imagenes(resumen: dict) -> dict:
 
 
 @app.post("/dashboard/solicitudes/{solicitud_id}/plano", dependencies=[Depends(requerir_sesion)])
-async def calcular_plano_endpoint(solicitud_id: int):
-    grupos, sin_medida = await _calcular_plano(solicitud_id)
-    resumen = await asyncio.to_thread(optimizador.resumen_de_grupos, grupos)
-    resumen["materiales_sin_medida"] = sin_medida
+async def calcular_plano_endpoint(solicitud_id: int, solo_si_falta: bool = False):
+    """Calcula y guarda el plano. Con `solo_si_falta` (cálculo automático al
+    abrir el pedido) nunca reemplaza uno existente: devuelve el guardado."""
+    async with _candado_plano(solicitud_id):
+        if solo_si_falta:
+            guardado = await _plano_guardado(solicitud_id)
+            if guardado:
+                return guardado
+        return await _generar_y_guardar_plano(await obtener_o_404(solicitud_id))
 
-    empresa = await _empresa_para_pdf()
-    dxf_zip, pdf, etiquetas_pdf = await asyncio.to_thread(_generar_archivos_plano, grupos, empresa)
-    await db.guardar_plano_generado(solicitud_id, _resumen_sin_imagenes(resumen), dxf_zip, pdf, etiquetas_pdf)
 
-    return resumen
+@app.get("/dashboard/solicitudes/{solicitud_id}/plano", dependencies=[Depends(requerir_sesion)])
+async def plano_guardado_endpoint(solicitud_id: int):
+    """El último plano calculado, con sus imágenes, sin recalcular nada."""
+    guardado = await _plano_guardado(solicitud_id)
+    if not guardado:
+        raise HTTPException(status_code=404, detail="Todavía no se calculó el plano de corte")
+    return guardado
 
 
 async def _plano_archivo_o_404(solicitud_id: int, clave: str) -> bytes | None:

@@ -81,6 +81,20 @@
     border-radius:var(--radius);font-weight:700;font-size:14px;font-family:Montserrat,sans-serif;
   }
   .whatsapp-btn:hover{background:#2c2c2c;}
+  .forma-mini{display:block;width:72px;height:44px;margin-top:4px;}
+  .forma-mini path{fill:#fff3bf;stroke:var(--negro);stroke-width:1;vector-effect:non-scaling-stroke;}
+  .plano-resumen{font-size:13.5px;margin:0 0 12px;}
+  .descargas{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;}
+  .descargas[hidden]{display:none;}
+  .descarga-btn{
+    flex:1 1 180px;text-align:center;text-decoration:none;padding:11px 14px;
+    background:var(--amarillo);color:var(--negro);border-radius:var(--radius);
+    font-weight:700;font-size:13.5px;font-family:Montserrat,sans-serif;
+  }
+  .descarga-btn:hover{background:#e6bd00;}
+  .placa{margin:0 0 18px;}
+  .placa figcaption{font-size:12.5px;margin-bottom:6px;}
+  .placa img{width:100%;display:block;border:1px solid var(--gris-borde);border-radius:var(--radius);cursor:zoom-in;}
   .nota{font-size:12px;color:#777;margin-top:10px;line-height:1.5;}
   .foot{text-align:center;font-size:12px;color:#555;margin-top:20px;}
 </style>
@@ -125,7 +139,14 @@
         <tbody>
           {% for c in solicitud.cortes %}
           <tr>
-            <td class="col-desc">{{ c.descripcion or 'sin descripción' }}</td>
+            <td class="col-desc">{{ c.descripcion or 'sin descripción' }}
+              {%- if c.forma and token %}
+              {# El eje Y del DXF va hacia arriba y el del SVG hacia abajo. #}
+              <svg class="forma-mini" viewBox="0 0 {{ c.alto }} {{ c.ancho }}" role="img" aria-label="Forma de la pieza">
+                <path transform="matrix(1 0 0 -1 0 {{ c.ancho }})" fill-rule="evenodd" d="
+                  {%- for contorno in c.forma.contornos %}M{% for x, y in contorno.puntos %}{{ x }} {{ y }} {% endfor %}Z{% endfor %}"/>
+              </svg>
+              {%- endif %}</td>
             <td>{{ c.cantidad }}</td>
             <td>{{ c.alto }}</td>
             <td>{{ c.ancho }}</td>
@@ -142,7 +163,20 @@
   </div>
 
   <div class="card">
-    <div class="section-titulo"><span class="section-num">3</span> Presupuesto</div>
+    <div class="section-titulo"><span class="section-num">3</span> Plano de corte</div>
+    {% if token %}
+    <p class="plano-resumen" id="planoEstado" role="status">Preparando el plano de corte…</p>
+    <div class="descargas" id="planoDescargas" hidden>
+      <a class="descarga-btn" href="/pedido/{{ solicitud.id }}/plano/pdf?t={{ token }}">⬇ Descargar PDF con los cortes de cada placa</a>
+    </div>
+    <div id="planoPlacas"></div>
+    {% else %}
+    <p class="plano-resumen">Para ver las placas y descargar el PDF necesitás el enlace privado de tu pedido. Pedilo por WhatsApp.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="section-titulo"><span class="section-num">4</span> Presupuesto</div>
     {% set mensaje = "Hola! Quiero coordinar el pago y entrega de mi pedido #" ~ solicitud.id ~ ".\nVer mi pedido: " ~ (request.url | string) %}
     <a href="https://wa.me/{{ whatsapp_number }}?text={{ mensaje | urlencode }}" class="whatsapp-btn" target="_blank" rel="noopener">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="#25D366" aria-hidden="true"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.39 1.26 4.81L2 22l5.44-1.42a9.87 9.87 0 0 0 4.6 1.17h.01c5.46 0 9.9-4.45 9.9-9.91S17.5 2 12.04 2zm0 18.02h-.01a8.1 8.1 0 0 1-4.12-1.13l-.3-.18-3.05.8.82-2.97-.19-.31a8.13 8.13 0 0 1-1.25-4.32c0-4.5 3.66-8.16 8.17-8.16 4.5 0 8.16 3.66 8.16 8.16 0 4.5-3.66 8.11-8.23 8.11zm4.48-6.11c-.25-.12-1.45-.72-1.67-.8-.22-.08-.39-.12-.55.13-.16.25-.63.8-.78.96-.14.16-.29.18-.54.06-.25-.12-1.04-.38-1.98-1.22-.73-.65-1.23-1.46-1.37-1.71-.14-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.14.16-.25.25-.41.08-.16.04-.31-.02-.43-.06-.12-.55-1.33-.76-1.82-.2-.48-.4-.42-.55-.42-.14-.01-.31-.01-.47-.01a.9.9 0 0 0-.65.31c-.22.25-.86.84-.86 2.05s.88 2.38 1 2.54c.12.16 1.73 2.64 4.19 3.7.59.25 1.04.4 1.4.52.59.19 1.12.16 1.54.1.47-.07 1.45-.59 1.65-1.16.2-.57.2-1.06.14-1.16-.06-.1-.22-.16-.47-.28z"/></svg>
@@ -154,5 +188,46 @@
   <div class="foot">Clever CNC — info@clevercnc.com.ar — (379) 409-9636</div>
 </div>
 
+{% if token %}
+<script src="/static/visor_placas.js?v={{ static_v }}"></script>
+<script>
+(async function(){
+  const estado = document.getElementById('planoEstado');
+  try{
+    const res = await fetch('/pedido/{{ solicitud.id }}/plano?t=' + encodeURIComponent({{ token | tojson }}));
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    if (!data.disponible){ estado.textContent = data.motivo; return; }
+
+    estado.textContent = `${data.num_placas} placa(s) · ${data.total_piezas} piezas · ` +
+      `aprovechamiento ${data.aprovechamiento}%. Tocá una placa para agrandarla o descargarla en JPG.`;
+    if (data.materiales_sin_medida.length){
+      estado.textContent += ` Todavía no incluye: ${data.materiales_sin_medida.join(', ')}.`;
+    }
+    document.getElementById('planoDescargas').hidden = false;
+
+    const cont = document.getElementById('planoPlacas');
+    data.placas.forEach((placa, i) => {
+      const titulo = `${placa.material ? placa.material + ' · ' : ''}Placa ${i + 1} de ${data.num_placas} · ` +
+        `${placa.ancho} × ${placa.largo} mm`;
+      const fig = document.createElement('figure');
+      fig.className = 'placa';
+      const pie = document.createElement('figcaption');
+      pie.textContent = `${titulo} · ${placa.piezas} piezas`;
+      const img = document.createElement('img');
+      img.className = 'placa-ampliable';
+      img.src = 'data:image/png;base64,' + placa.imagen_base64;
+      img.alt = titulo;
+      img.dataset.titulo = titulo;
+      img.dataset.archivo = `pedido-{{ solicitud.id }}-placa-${i + 1}`;
+      fig.append(pie, img);
+      cont.appendChild(fig);
+    });
+  }catch(err){
+    estado.textContent = 'No pudimos cargar el plano de corte. Recargá la página para volver a intentar.';
+  }
+})();
+</script>
+{% endif %}
 </body>
 </html>

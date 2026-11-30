@@ -34,6 +34,11 @@
         <i class="fas fa-fw fa-plus"></i><span>Nueva solicitud</span>
       </a>
     </li>
+    <li class="nav-item {{ 'active' if active_nav == 'historial' }}">
+      <a class="nav-link" href="/dashboard/historial">
+        <i class="fas fa-fw fa-history"></i><span>Historial</span>
+      </a>
+    </li>
     <li class="nav-item {{ 'active' if active_nav == 'precios' }}">
       <a class="nav-link" href="/dashboard/precios">
         <i class="fas fa-fw fa-tags"></i><span>Precios</span>

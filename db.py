@@ -138,7 +138,19 @@ async def init_db():
         ):
             await con.execute(f"ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS {columna}")
         # Material por pieza (NULL = el material principal de la solicitud).
-        for columna in ("material TEXT", "material_id INTEGER", "material_manual_id INTEGER"):
+        # Clave del enlace privado del cliente (/pedido/{id}?t=...). El default
+        # es volátil: cada pedido, también los ya existentes, recibe la suya.
+        await con.execute(
+            "ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS token_publico TEXT NOT NULL "
+            "DEFAULT replace(gen_random_uuid()::text, '-', '')"
+        )
+        # imagenes: PNG en base64 de cada placa, del mismo cálculo que los
+        # archivos. huella: identifica el pedido con el que se calculó.
+        # pdf_cliente: el PDF sin las métricas de facturación internas.
+        for columna in ("imagenes JSONB", "huella TEXT", "pdf_cliente BYTEA"):
+            await con.execute(f"ALTER TABLE planos_generados ADD COLUMN IF NOT EXISTS {columna}")
+        # forma: contorno real de una pieza no rectangular (ver formas.py).
+        for columna in ("material TEXT", "material_id INTEGER", "material_manual_id INTEGER", "forma JSONB"):
             await con.execute(f"ALTER TABLE lineas_corte ADD COLUMN IF NOT EXISTS {columna}")
         await con.execute(
             "ALTER TABLE medidas_material ADD COLUMN IF NOT EXISTS habilitado INTEGER NOT NULL DEFAULT 1"
@@ -175,12 +187,21 @@ async def _insertar_linea(con, solicitud_id: int, c) -> None:
     await con.execute(
         """INSERT INTO lineas_corte
            (solicitud_id, descripcion, cantidad, alto, ancho, canto_1, canto_2, canto_3, canto_4, rotar,
-            material, material_id, material_manual_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)""",
+            material, material_id, material_manual_id, forma)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb)""",
         solicitud_id, c.descripcion, c.cantidad, c.alto, c.ancho,
         int(c.canto_1), int(c.canto_2), int(c.canto_3), int(c.canto_4), int(c.rotar),
         c.material or None, c.material_id, c.material_manual_id,
+        json.dumps(c.forma.model_dump()) if c.forma else None,
     )
+
+
+def _linea_a_dict(fila) -> dict:
+    linea = dict(fila)
+    # asyncpg devuelve JSONB como texto si no se registra un codec.
+    if isinstance(linea.get("forma"), str):
+        linea["forma"] = json.loads(linea["forma"])
+    return linea
 
 
 def _hoy_argentina() -> str:
@@ -214,22 +235,13 @@ async def obtener_solicitud(solicitud_id: int):
     lineas = await pool.fetch(
         "SELECT * FROM lineas_corte WHERE solicitud_id = $1 ORDER BY id", solicitud_id
     )
-    solicitud["cortes"] = _rows_a_dicts(lineas)
+    solicitud["cortes"] = [_linea_a_dict(f) for f in lineas]
     return solicitud
 
 
 async def listar_solicitudes():
     pool = await get_pool()
     filas = await pool.fetch("SELECT * FROM solicitudes ORDER BY creado_en DESC")
-    return _rows_a_dicts(filas)
-
-
-async def listar_solicitudes_por_telefono(telefono: str, excluir_id: int):
-    pool = await get_pool()
-    filas = await pool.fetch(
-        "SELECT * FROM solicitudes WHERE telefono = $1 AND id != $2 ORDER BY creado_en DESC",
-        telefono, excluir_id,
-    )
     return _rows_a_dicts(filas)
 
 
@@ -404,19 +416,34 @@ async def guardar_configuracion_maquina(
 
 async def guardar_plano_generado(
     solicitud_id: int, resumen: dict, dxf_zip: bytes, pdf: bytes, etiquetas_pdf: bytes | None,
+    imagenes: list[str], huella: str, pdf_cliente: bytes,
 ) -> None:
     """Guarda (o reemplaza, si ya había uno) el plano de corte calculado
-    para esta solicitud: el resumen (sin las imágenes de cada placa, que son
-    baratas de regenerar) más los tres archivos descargables ya generados,
-    para que las descargas no tengan que recalcular el nesting cada vez."""
+    para esta solicitud: el resumen, la imagen de cada placa (aparte, para
+    no cargarlas cuando solo hace falta el resumen) y los tres archivos
+    descargables. Todo sale del mismo cálculo, así lo que se ve en pantalla
+    siempre coincide con lo que se descarga."""
     pool = await get_pool()
     await pool.execute(
-        """INSERT INTO planos_generados (solicitud_id, resumen, dxf_zip, pdf, etiquetas_pdf)
-           VALUES ($1, $2::jsonb, $3, $4, $5)
+        """INSERT INTO planos_generados
+               (solicitud_id, resumen, dxf_zip, pdf, etiquetas_pdf, imagenes, huella, pdf_cliente)
+           VALUES ($1, $2::jsonb, $3, $4, $5, $6::jsonb, $7, $8)
            ON CONFLICT (solicitud_id) DO UPDATE SET
-               generado_en = now(), resumen = $2::jsonb, dxf_zip = $3, pdf = $4, etiquetas_pdf = $5""",
-        solicitud_id, json.dumps(resumen), dxf_zip, pdf, etiquetas_pdf,
+               generado_en = now(), resumen = $2::jsonb, dxf_zip = $3, pdf = $4, etiquetas_pdf = $5,
+               imagenes = $6::jsonb, huella = $7, pdf_cliente = $8""",
+        solicitud_id, json.dumps(resumen), dxf_zip, pdf, etiquetas_pdf, json.dumps(imagenes), huella,
+        pdf_cliente,
     )
+
+
+async def obtener_plano_imagenes(solicitud_id: int) -> list[str]:
+    """PNG (base64) de cada placa del plano guardado, en el mismo orden que
+    `resumen["placas"]`. Vacío si el plano es anterior a que se guardaran."""
+    pool = await get_pool()
+    valor = await pool.fetchval(
+        "SELECT imagenes FROM planos_generados WHERE solicitud_id = $1", solicitud_id
+    )
+    return json.loads(valor) if valor else []
 
 
 async def obtener_plano_resumen(solicitud_id: int) -> dict | None:
@@ -425,11 +452,15 @@ async def obtener_plano_resumen(solicitud_id: int) -> dict | None:
     ninguno. Para mostrar en la página sin traer los blobs completos."""
     pool = await get_pool()
     fila = await pool.fetchrow(
-        "SELECT generado_en, resumen FROM planos_generados WHERE solicitud_id = $1", solicitud_id
+        "SELECT generado_en, resumen, huella FROM planos_generados WHERE solicitud_id = $1", solicitud_id
     )
     if not fila:
         return None
-    return {"generado_en": fila["generado_en"], "resumen": json.loads(fila["resumen"])}
+    return {
+        "generado_en": fila["generado_en"],
+        "resumen": json.loads(fila["resumen"]),
+        "huella": fila["huella"],
+    }
 
 
 async def obtener_plano_archivos(solicitud_id: int) -> dict | None:
@@ -437,7 +468,7 @@ async def obtener_plano_archivos(solicitud_id: int) -> dict | None:
     no se calculó ningún plano."""
     pool = await get_pool()
     fila = await pool.fetchrow(
-        "SELECT dxf_zip, pdf, etiquetas_pdf FROM planos_generados WHERE solicitud_id = $1", solicitud_id
+        "SELECT dxf_zip, pdf, etiquetas_pdf, pdf_cliente FROM planos_generados WHERE solicitud_id = $1", solicitud_id
     )
     return dict(fila) if fila else None
 

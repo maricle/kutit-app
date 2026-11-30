@@ -69,6 +69,44 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
 /* ── Tabla de piezas (static/panel_lineas.js) ── */
 #tablaLineas .l-material{ min-width:150px; }
 #tablaLineas.sin-material .col-material{ display:none; }
+/* Piezas con forma (importadas de DXF) */
+.forma-info{ display:flex; align-items:center; gap:6px; margin-top:3px; font-size:12px; color:#555; }
+.forma-info svg{ flex:none; background:#fff; border:1px solid #ddd; border-radius:3px; }
+.forma-info .forma-quitar{ font-size:12px; padding:0; }
+
+/* Modo compacto: opciones de cada pieza en una segunda fila */
+#tablaLineas.compacta th{ font-size:13px; }
+#tablaLineas.compacta th, #tablaLineas.compacta td{ padding:4px; }
+#tablaLineas.compacta .form-control{ padding-left:6px; padding-right:4px; }
+#tablaLineas.compacta input[type=number]{ max-width:62px; }
+#tablaLineas.compacta input[data-campo=cantidad]{ max-width:48px; }
+#tablaLineas.compacta input[data-campo=descripcion]{ min-width:110px; }
+#tablaLineas.compacta .forma-info{ flex-wrap:wrap; gap:2px 6px; }
+#tablaLineas .l-opciones-btn{ white-space:normal; text-align:left; font-size:12px; line-height:1.3; }
+#tablaLineas .l-opciones > td{ background:#f8f9fc; }
+.l-opciones-caja{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; font-size:13px; }
+.l-opciones-caja label{ display:inline-flex; align-items:center; gap:5px; margin:0; }
+.l-opciones-caja .l-opciones-material{ flex-direction:row-reverse; }
+
+/* ── Detalle del pedido ── */
+.pedido-resumen, .pedido-descargas, .pedido-acciones-botones{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
+.pedido-descargas, .pedido-acciones-botones{ gap:8px; }
+.descarga-plano.disabled{ background:#eee; }
+.placa-diagrama img{ display:block; width:100%; border:1px solid #ddd; }
+.diagrama-nav{ display:flex; justify-content:center; align-items:center; gap:14px; margin-top:8px; }
+.placa-diagrama[hidden], .diagrama-nav[hidden]{ display:none; }
+/* SB Admin 2 le pone overflow-x:hidden a este contenedor, y eso anula
+   position:sticky adentro. `clip` recorta igual sin ese efecto, pero hay
+   que permitirle achicarse (min-width) o se sale de la pantalla. */
+#wrapper #content-wrapper:has(.pedido-acciones){ overflow-x:clip; min-width:0; }
+.pedido-acciones{
+  position:sticky; bottom:0; z-index:10; background:#fff; border-top:1px solid #e3e6f0;
+  box-shadow:0 -2px 8px rgba(58,59,69,.08); margin:0 -1.5rem;
+  padding:10px 5rem 10px 1.5rem;  /* a la derecha, lugar para el botón "volver arriba" */
+}
+@media (min-width:1200px){
+  .pedido-diagrama{ position:sticky; top:12px; }
+}
 
 /* ── Vista previa de placas: clic para agrandar (ver static/visor_placas.js) ── */
 .placa-ampliable{ cursor:zoom-in; }

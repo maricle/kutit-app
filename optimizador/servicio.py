@@ -88,7 +88,7 @@ def resultado_a_resumen(resultado: Resultado) -> dict:
     grupo de tamaño (ver _preview_png_base64) — no un dibujo aparte en el
     frontend, para no duplicar la lógica de colores/leyenda que ya usan el
     PDF y el DXF."""
-    from .resumen import metros_lineales_canto, metros_lineales_corte
+    from .resumen import metros_lineales_canto, metros_lineales_corte, metros_recorrido_router
 
     colores_grupo = colores.asignar_colores_grupo(resultado)
 
@@ -111,6 +111,7 @@ def resultado_a_resumen(resultado: Resultado) -> dict:
         "sobrante": round(100 - resultado.aprovechamiento_global, 1),
         "metros_corte": round(metros_lineales_corte(resultado), 2),
         "metros_canto": round(metros_lineales_canto(resultado), 2),
+        "metros_recorrido": round(metros_recorrido_router(resultado), 2),
     }
 
 
@@ -140,12 +141,15 @@ def resumen_de_grupos(grupos: list[tuple[str | None, Resultado]]) -> dict:
         "sobrante": round(100 - aprovechamiento, 1),
         "metros_corte": round(sum(r["metros_corte"] for r in resumenes), 2),
         "metros_canto": round(sum(r["metros_canto"] for r in resumenes), 2),
+        "metros_recorrido": round(sum(r["metros_recorrido"] for r in resumenes), 2),
         "grupos": [{k: v for k, v in r.items() if k != "placas"} for r in resumenes],
     }
 
 
-def generar_pdf(grupos: list[tuple[str | None, Resultado]], empresa: dict | None = None) -> bytes:
-    return generar_pdf_bytes(grupos, empresa)
+def generar_pdf(
+    grupos: list[tuple[str | None, Resultado]], empresa: dict | None = None, para_cliente: bool = False,
+) -> bytes:
+    return generar_pdf_bytes(grupos, empresa, para_cliente)
 
 
 def generar_etiquetas_pdf(grupos: list[tuple[str | None, Resultado]]) -> bytes | None:

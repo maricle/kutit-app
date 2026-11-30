@@ -3,6 +3,8 @@
 <div class="mb-2">
   <button type="button" class="btn btn-outline-secondary btn-sm mr-2 mb-1" id="btnCargarFoto" onclick="document.getElementById('fotoInput').click()">Cargar piezas desde foto</button>
   <input type="file" id="fotoInput" accept="image/*" hidden onchange="cargarDesdeFoto(this)">
+  <button type="button" class="btn btn-outline-secondary btn-sm mr-2 mb-1" id="btnImportarDxf" onclick="document.getElementById('dxfInput').click()" title="Piezas con forma: separa el dibujo en piezas, agrupa las iguales y mide el recorrido real de la router">Importar DXF</button>
+  <input type="file" id="dxfInput" accept=".dxf" hidden onchange="PanelLineas.importarDxf(this, tablaLineas, mostrarMensaje)">
   <button type="button" class="btn btn-outline-secondary btn-sm mr-2 mb-1" data-toggle="collapse" data-target="#pegarListado">Pegar listado</button>
   <button type="button" class="btn btn-outline-secondary btn-sm mb-1" onclick="tablaLineas.agregar({})">+ Agregar fila</button>
 </div>
@@ -18,9 +20,13 @@
     <thead>
       <tr class="text-center">
         <th>Descripción</th><th>Cant.</th><th>Largo</th><th>Ancho</th>
+        {% if tabla_compacta %}
+        <th>Opciones</th><th></th>
+        {% else %}
         <th title="Canto en el lado largo 1">L1</th><th title="Canto en el lado largo 2">L2</th>
         <th title="Canto en el lado ancho 1">A1</th><th title="Canto en el lado ancho 2">A2</th>
         <th>Rotar</th><th class="col-material">Material</th><th></th>
+        {% endif %}
       </tr>
     </thead>
     <tbody></tbody>
