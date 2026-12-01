@@ -1,0 +1,63 @@
+{# Material → tipo de corte → Calcular cortes (Nueva solicitud y Detalle).
+   El botón lo habilita static/panel_pedido.js cuando está todo elegido.
+   `sol` es el pedido, o none en Nueva solicitud. #}
+<div class="card shadow-sm mb-2">
+  <div class="card-body barra-corte">
+    <div id="materialField">
+      <label for="material">Material</label>
+      {# El material del pedido puede no estar en la lista (Odoo no responde, se
+         despublicó o se deshabilitó). Se agrega igual, con sus ids: si no, el
+         navegador elige otro y al guardar cambiaría el material solo. Por lo
+         mismo, sin material elegido se muestra una opción vacía. #}
+      {% set actual_id = sol.material_id if sol else none %}
+      {% set actual_manual = sol.material_manual_id if sol else none %}
+      {% set actual_nombre = sol.material if sol else none %}
+      {% set sin_ids = not actual_id and not actual_manual %}
+      {% if actual_id %}
+        {% set en_lista = actual_id in materiales | map(attribute='id') | list %}
+      {% elif actual_manual %}
+        {% set en_lista = actual_manual in materiales_manuales | map(attribute='id') | list %}
+      {% else %}
+        {% set en_lista = not actual_nombre or actual_nombre in materiales | rejectattr('id') | map(attribute='nombre') | list %}
+      {% endif %}
+      <select class="form-control" id="material" {{ 'disabled' if bloqueada }}>
+        {% if sin_ids and not actual_nombre %}
+        <option value="" selected>Elegí el material…</option>
+        {% elif not en_lista %}
+        <option value="{{ actual_nombre or '' }}" selected
+                {%- if actual_id %} data-id="{{ actual_id }}"{% endif %}
+                {%- if actual_manual %} data-manual-id="{{ actual_manual }}"{% endif %}>{{ actual_nombre or 'Material' }} (actual, fuera de la lista)</option>
+        {% endif %}
+        {% if materiales %}
+        <optgroup label="Odoo">
+          {% for m in materiales %}
+          <option value="{{ m.nombre }}" {% if m.id %}data-id="{{ m.id }}"{% endif %} {{ 'selected' if (m.id and actual_id == m.id) or (not m.id and sin_ids and actual_nombre == m.nombre) else '' }}>{{ m.nombre }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endif %}
+        {% if materiales_manuales %}
+        <optgroup label="Propios">
+          {% for m in materiales_manuales %}
+          <option value="{{ m.nombre }}" data-manual-id="{{ m.id }}" {{ 'selected' if actual_manual == m.id else '' }}>{{ m.nombre }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endif %}
+      </select>
+    </div>
+    <div>
+      <label for="tipoCorte">Tipo de corte</label>
+      <select class="form-control" id="tipoCorte" {{ 'disabled' if bloqueada }}>
+        {% if not sol %}<option value="" selected>Elegí el tipo…</option>{% endif %}
+        {% for valor, nombre in tipos_corte.items() %}
+        <option value="{{ valor }}" {{ 'selected' if sol and sol.tipo_corte == valor }}>{{ nombre }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" id="btnCalcular" disabled>Calcular cortes</button>
+    <span class="text-muted" id="calcularAyuda" role="status"></span>
+    <div class="custom-control custom-checkbox barra-corte-check">
+      <input type="checkbox" class="custom-control-input" id="conMaterial" {{ 'checked' if not sol or sol.con_material }} {{ 'disabled' if bloqueada }}>
+      <label class="custom-control-label" for="conMaterial">Con material provisto</label>
+    </div>
+  </div>
+</div>

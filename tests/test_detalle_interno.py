@@ -18,7 +18,7 @@ SIN_ODOO = [{"id": None, "nombre": "MDF"}, {"id": None, "nombre": "Acrilico"}]
 PROPIOS = [{"id": 3, "nombre": "MDF 15"}]
 
 
-class DetalleInterno(unittest.TestCase):
+class PaginaInterna(unittest.TestCase):
 
     def setUp(self):
         self.base = BaseEnMemoria()
@@ -64,6 +64,9 @@ class DetalleInterno(unittest.TestCase):
         self.assertEqual(len(elegidas), 1, elegidas)
         return elegidas[0]
 
+
+class DetalleInterno(PaginaInterna):
+
     # ---------------------------------------------------------------- plano
 
     def test_con_plano_se_ve_el_dxf_y_el_grafico(self):
@@ -78,12 +81,12 @@ class DetalleInterno(unittest.TestCase):
         html = self.pagina()
         self.assertTrue(self.descargas_visibles(html))
         self.assertIn('id="planoNoCalculable"', html)
-        self.assertIn("fetch('/dashboard/solicitudes/7/plano')", html)
+        self.assertIn('pedirJson(`/dashboard/solicitudes/${ID}/plano`)', html)
         self.assertEqual(self.client.get("/dashboard/solicitudes/7/plano/dxf").status_code, 200)
 
     def test_sin_plano_se_calcula_solo_y_el_csv_ya_se_puede_bajar(self):
         html = self.pagina()
-        self.assertIn("calcularPlano(7, true);", html)
+        self.assertIn("calcularPlano(true);", html)
         self.assertFalse(self.descargas_visibles(html))
         self.assertIn('href="/solicitudes/7/csv"', html)
 
@@ -91,12 +94,12 @@ class DetalleInterno(unittest.TestCase):
         self.calcular()
         self.base.solicitud["cortes"][0]["cantidad"] = 5
         html = self.pagina()
-        self.assertNotIn("calcularPlano(7, true);", html)
+        self.assertNotIn("calcularPlano(true);", html)
         self.assertIn('id="planoDesactualizado"', html)
 
     def test_cancelado_no_se_calcula_solo(self):
         self.base.solicitud["estado"] = "cancelada"
-        self.assertNotIn("calcularPlano(7, true);", self.pagina())
+        self.assertNotIn("calcularPlano(true);", self.pagina())
 
     def test_calculo_automatico_nunca_reemplaza_un_plano(self):
         ruta = "/dashboard/solicitudes/7/plano?solo_si_falta=true"
@@ -116,7 +119,10 @@ class DetalleInterno(unittest.TestCase):
         self.base.solicitud["con_material"] = 0
         html = self.pagina()
         self.assertIn("El cliente trae su placa", html)
-        self.assertRegex(html, r'id="btnCalcularPlano" disabled')
+        self.assertRegex(html, r'id="btnCalcular" disabled')
+        res = self.client.post("/dashboard/solicitudes/7/plano")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("trae su placa", res.json()["detail"])
 
     # ------------------------------------------------------------- material
 
@@ -146,6 +152,76 @@ class DetalleInterno(unittest.TestCase):
         atributos, _ = self.opcion_elegida(self.pagina())
         self.assertIn('value="Chapa 20"', atributos)
         self.assertNotIn("data-", atributos)
+
+
+class TipoDeCorte(PaginaInterna):
+    """Placa de 1220 x 2440 y piezas de 2020 x 400: con el láser (0,2 mm y
+    sin margen) entran 3 por placa; con la router de estas pruebas (6 mm y
+    10 de margen), 2."""
+
+    def setUp(self):
+        super().setUp()
+        self.base.manual = {"ancho": 1220, "largo": 2440, "tiene_veta": 0}
+        self.cortes = [{"descripcion": "Pieza", "cantidad": 12, "alto": 2020, "ancho": 400}]
+
+    def calcular_sin_guardar(self, **cambios):
+        return self.client.post("/dashboard/calcular-cortes", json={
+            "material": "MDF 15", "material_manual_id": 3, "tipo_corte": "laser", "cortes": self.cortes, **cambios})
+
+    def piezas_por_placa(self, res):
+        self.assertEqual(res.status_code, 200, res.text)
+        return [p["piezas"] for p in res.json()["placas"]]
+
+    def test_laser_entran_3_por_placa(self):
+        res = self.calcular_sin_guardar()
+        self.assertEqual(self.piezas_por_placa(res), [3, 3, 3, 3])
+        self.assertEqual((res.json()["tipo_corte_nombre"], res.json()["corte_mm"]), ("Láser", 0.2))
+        self.assertTrue(all(p["imagen_base64"] for p in res.json()["placas"]))
+
+    def test_router_usa_sus_propios_valores(self):
+        self.assertEqual(self.piezas_por_placa(self.calcular_sin_guardar(tipo_corte="router")), [2] * 6)
+
+    def test_calcular_una_solicitud_nueva_no_guarda_ni_pasa_por_odoo(self):
+        with mock.patch.object(main.db, "crear_solicitud") as crear, \
+                mock.patch.object(main.odoo_client, "crear_presupuesto") as odoo:
+            self.assertEqual(self.calcular_sin_guardar().status_code, 200)
+        crear.assert_not_called()
+        odoo.assert_not_called()
+        self.assertEqual(self.base.guardados, 0)
+
+    def test_hay_que_elegir_un_tipo_de_corte_valido(self):
+        for tipo in (None, "", "sierra"):
+            self.assertEqual(self.calcular_sin_guardar(tipo_corte=tipo).status_code, 422)
+
+    def test_sin_medida_dice_que_material_falta(self):
+        self.base.manual = None
+        res = self.calcular_sin_guardar()
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("MDF 15", res.json()["detail"])
+
+    def test_cambiar_el_tipo_desactualiza_el_plano(self):
+        self.calcular()
+        self.base.solicitud["tipo_corte"] = "laser"
+        self.assertIn('id="planoDesactualizado"', self.pagina())
+
+    def test_nueva_solicitud_empieza_sin_material_ni_tipo(self):
+        html = self.client.get("/dashboard/solicitudes/nueva").text
+        self.assertIn("Elegí el material…", self.opcion_elegida(html)[1])
+        self.assertIn('<option value="" selected>Elegí el tipo…</option>', html)
+        self.assertRegex(html, r'id="btnCalcular" disabled')
+
+    def test_el_formulario_publico_no_elige_el_tipo(self):
+        recibido = {}
+
+        async def crear(datos):
+            recibido["tipo"] = datos.tipo_corte
+            return 7
+
+        with mock.patch.object(main, "_crear_solicitud", crear):
+            res = self.client.post("/solicitudes", json={
+                "contacto": "Ana", "telefono": "1", "tipo_corte": "laser", "cortes": self.cortes})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(recibido["tipo"], "router")
 
 
 class Historial(unittest.TestCase):

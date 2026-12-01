@@ -32,6 +32,11 @@ class FormaPieza(BaseModel):
         return self
 
 
+class TipoCorte(str, Enum):
+    router = "router"
+    laser = "laser"
+
+
 class FilaCorte(BaseModel):
     descripcion: str = ""
     cantidad: int = 1
@@ -70,6 +75,7 @@ class SolicitudCorteIn(BaseModel):
     material: Optional[str] = "MDF"
     material_id: Optional[int] = None
     material_manual_id: Optional[int] = None
+    tipo_corte: TipoCorte = TipoCorte.router
     cortes: list[FilaCorte] = Field(default_factory=list)
 
     @field_validator("contacto", "telefono")
@@ -90,7 +96,19 @@ class SolicitudCorteUpdate(BaseModel):
     material_id: Optional[int] = None
     material_manual_id: Optional[int] = None
     espesor_canto_mm: Optional[float] = None
+    tipo_corte: Optional[TipoCorte] = None
     cortes: Optional[list[FilaCorte]] = None
+
+
+class CalculoCortesIn(BaseModel):
+    """Lo necesario para calcular el diagrama sin guardar la solicitud."""
+
+    con_material: bool = True
+    material: Optional[str] = None
+    material_id: Optional[int] = None
+    material_manual_id: Optional[int] = None
+    tipo_corte: TipoCorte
+    cortes: list[FilaCorte]
 
 
 class CancelarIn(BaseModel):
@@ -158,6 +176,8 @@ class EmpresaIn(BaseModel):
 class ConfiguracionMaquinaIn(BaseModel):
     kerf_mm: float
     margen_mm: float = 0
+    laser_kerf_mm: float = Field(default=0.2, ge=0)
+    laser_margen_mm: float = Field(default=0, ge=0)
     modo_canto: str = "agregar"
     espesor_canto_default_mm: float = 0.45
     canto_umbral_mm: float = 0

@@ -3,198 +3,190 @@
 {% block page_heading %}Nueva solicitud{% endblock %}
 
 {% block content %}
-<div class="card shadow mb-4">
-  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Datos y material</h6></div>
+{% set bloqueada = false %}
+{% set tabla_compacta = true %}
+{% set sol = none %}
+<div class="panel-compacto">
+
+{# ── 1. Cliente: al tocar "Listo" queda en una línea ── #}
+<div class="card shadow-sm mb-2">
   <div class="card-body">
-    <div class="form-row">
-      <div class="form-group col-md-6">
+    <form id="formCliente" class="cliente-campos" novalidate>
+      <div class="campo-nombre">
         <label for="contacto">Nombre y apellido *</label>
-        <input type="text" class="form-control" id="contacto">
+        <input type="text" class="form-control" id="contacto" autocomplete="off" autofocus>
       </div>
-      <div class="form-group col-md-6">
+      <div class="campo-telefono">
         <label for="telefono">Teléfono / WhatsApp *</label>
-        <input type="text" class="form-control" id="telefono">
+        <input type="text" class="form-control" id="telefono" autocomplete="off">
       </div>
-      <div class="form-group col-md-6">
+      <div class="campo-email">
         <label for="email">Email</label>
-        <input type="email" class="form-control" id="email">
+        <input type="email" class="form-control" id="email" autocomplete="off">
       </div>
-      <div class="form-group col-md-6">
+      <div class="campo-fecha">
         <label for="fecha">Fecha</label>
         <input type="date" class="form-control" id="fecha">
       </div>
-      <div class="form-group col-md-12 form-check">
-        <input type="checkbox" class="form-check-input" id="conMaterial" checked>
-        <label class="form-check-label" for="conMaterial">Con material provisto</label>
+      <button type="submit" class="btn btn-outline-secondary btn-sm">Listo</button>
+    </form>
+    <div class="pedido-resumen" id="clienteResumen" hidden>
+      <strong id="resumenNombre"></strong>
+      <span id="resumenTelefono"></span>
+      <span id="resumenFecha"></span>
+      <button type="button" class="btn btn-outline-secondary btn-sm ml-auto" id="btnEditarCliente">Editar</button>
+    </div>
+  </div>
+</div>
+
+{# ── 2. Material, tipo de corte y Calcular ── #}
+{% include "_barra_corte.html" %}
+
+{# ── 3. Cortes y diagrama ── #}
+<div class="row">
+  <div class="col-xl-6 mb-2">
+    <div class="card shadow-sm">
+      <div class="card-header"><h6 class="m-0 font-weight-bold">Cortes</h6></div>
+      <div class="card-body">
+        {% include "_tabla_lineas.html" %}
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-6 mb-2">
+    <div class="card shadow-sm pedido-diagrama">
+      <div class="card-header"><h6 class="m-0 font-weight-bold">Diagrama de cortes</h6></div>
+      <div class="card-body">
+        <p class="text-muted mb-0" id="planoVacio">Elegí el material y el tipo de corte, cargá las piezas y tocá <strong>Calcular cortes</strong>. Calcular no crea la solicitud.</p>
+        <div class="alert alert-warning py-2 mb-2" id="planoDesactualizado" hidden>Hubo cambios después de este cálculo. Volvé a calcular para actualizar el diagrama.</div>
+        {% include "_diagrama.html" %}
       </div>
     </div>
   </div>
 </div>
 
-<div class="card shadow mb-4">
-  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Piezas</h6></div>
-  <div class="card-body">
-    <p class="text-muted small">Subí la foto que te mandó el cliente (no se guarda, solo se usa para leer las medidas), pegá el listado o cargá las piezas a mano. En "Material" dejá <em>Principal</em> o elegí otro para las piezas que van en un material distinto (ej. el fondo).</p>
-    {% set bloqueada = false %}
-    {% include "_tabla_lineas.html" %}
+<div class="pedido-acciones">
+  <div id="msgBox" class="d-none" role="status"></div>
+  <div class="pedido-acciones-botones">
+    <button type="button" class="btn btn-primary btn-sm" id="btnCrear">Crear solicitud</button>
   </div>
 </div>
-
-<div class="card shadow mb-4">
-  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Material</h6></div>
-  <div class="card-body">
-    <div class="form-group col-md-6 px-0" id="materialField">
-      <label for="material">Placa principal</label>
-      <select class="form-control" id="material">
-        {% if materiales %}
-        <optgroup label="Odoo">
-          {% for m in materiales %}
-          <option value="{{ m.nombre }}" data-id="{{ m.id }}">{{ m.nombre }}</option>
-          {% endfor %}
-        </optgroup>
-        {% endif %}
-        {% if materiales_manuales %}
-        <optgroup label="Propios">
-          {% for m in materiales_manuales %}
-          <option value="{{ m.nombre }}" data-manual-id="{{ m.id }}">{{ m.nombre }}</option>
-          {% endfor %}
-        </optgroup>
-        {% endif %}
-      </select>
-    </div>
-  </div>
 </div>
-
-<button type="button" class="btn btn-primary" onclick="crearSolicitud()">Crear solicitud</button>
-<div id="msgBox" class="d-none mt-3"></div>
 {% endblock %}
 
 {% block scripts %}
 <script src="/static/panel_lineas.js?v={{ static_v }}"></script>
+<script src="/static/visor_placas.js?v={{ static_v }}"></script>
+<script src="/static/panel_pedido.js?v={{ static_v }}"></script>
 <script>
+const campo = id => document.getElementById(id);
+
 // Fecha de hoy por defecto (fecha local del navegador, no UTC).
 (function(){
   const hoy = new Date();
   const p = n => String(n).padStart(2, '0');
-  document.getElementById('fecha').value = `${hoy.getFullYear()}-${p(hoy.getMonth() + 1)}-${p(hoy.getDate())}`;
+  campo('fecha').value = `${hoy.getFullYear()}-${p(hoy.getMonth() + 1)}-${p(hoy.getDate())}`;
 })();
 
 const tablaLineas = PanelLineas.crear({
   tbody: document.querySelector('#tablaLineas tbody'),
   opciones: {{ opciones_material | tojson }},
   lineas: [{}],
-  onPegado: (n) => mostrarMensaje('ok', `Se cargaron ${n} pieza(s) pegadas — revisalas antes de crear la solicitud.`),
+  compacta: true,
+  onPegado: (n) => mostrarMensaje('ok', `Se cargaron ${n} pieza(s) pegadas. Revisalas.`),
 });
 
-const conMaterialCheck = document.getElementById('conMaterial');
-const materialField = document.getElementById('materialField');
-function actualizarVisibilidadMaterial(){
-  materialField.style.display = conMaterialCheck.checked ? '' : 'none';
-  tablaLineas.mostrarMaterial(conMaterialCheck.checked);
-}
-conMaterialCheck.addEventListener('change', actualizarVisibilidadMaterial);
-actualizarVisibilidadMaterial();
-
-function mostrarMensaje(tipo, texto){
-  const box = document.getElementById('msgBox');
-  if (!texto){ box.className = 'd-none mt-3'; return; }
-  box.className = 'alert mt-3 ' + (tipo === 'ok' ? 'alert-success' : 'alert-danger');
-  box.textContent = texto;
-}
-
-function agregarListadoPegado(){
-  const area = document.getElementById('textoListado');
-  const n = tablaLineas.pegarTexto(area.value);
-  if (!n){
-    mostrarMensaje('err', 'No se reconoció ninguna pieza. Cada línea tiene que tener al menos largo y ancho (ej. "2 laterales 700x550").');
-    return;
-  }
-  area.value = '';
-  mostrarMensaje('ok', `Se agregaron ${n} pieza(s) del listado — revisalas antes de crear la solicitud.`);
-}
-
-async function cargarDesdeFoto(input){
-  const archivo = input.files[0];
-  if (!archivo) return;
-
-  const btn = document.getElementById('btnCargarFoto');
-  btn.disabled = true;
-  btn.textContent = 'Analizando foto...';
-  mostrarMensaje('', '');
-
-  const formData = new FormData();
-  formData.append('imagen', archivo);
-
-  try{
-    const res = await fetch('/dashboard/extraer-piezas', {method: 'POST', body: formData});
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok){
-      throw new Error(data.detail || 'No se pudo leer la imagen');
-    }
-    if (!data.piezas || data.piezas.length === 0){
-      mostrarMensaje('err', 'No se encontraron piezas reconocibles en la foto.');
-      return;
-    }
-    tablaLineas.agregarVarias(data.piezas);
-    mostrarMensaje('ok', `Se agregaron ${data.piezas.length} pieza(s) desde la foto — revisalas antes de crear la solicitud.`);
-  }catch(err){
-    mostrarMensaje('err', err.message || 'No se pudo extraer la info de la imagen.');
-  }finally{
-    btn.disabled = false;
-    btn.textContent = 'Cargar piezas desde foto';
-    input.value = '';
-  }
-}
-
-async function crearSolicitud(){
-  const contacto = document.getElementById('contacto').value.trim();
-  const telefono = document.getElementById('telefono').value.trim();
-  if (!contacto || !telefono){
-    mostrarMensaje('err', 'Completá al menos nombre y teléfono.');
-    return;
-  }
-  const cortes = tablaLineas.recolectar().filter(c => c.alto > 0 && c.ancho > 0);
-  if (cortes.length === 0){
-    mostrarMensaje('err', 'Agregá al menos un corte.');
-    return;
-  }
-
-  const conMaterial = conMaterialCheck.checked;
-  const materialSelect = document.getElementById('material');
-  const opcionMaterial = materialSelect.options[materialSelect.selectedIndex];
-
-  const datos = {
-    contacto,
-    telefono,
-    email: document.getElementById('email').value.trim() || null,
-    fecha: document.getElementById('fecha').value || null,
-    con_material: conMaterial,
-    material: conMaterial ? materialSelect.value : null,
-    material_id: (conMaterial && opcionMaterial && opcionMaterial.dataset.id && opcionMaterial.dataset.id !== 'None') ? Number(opcionMaterial.dataset.id) : null,
-    material_manual_id: (conMaterial && opcionMaterial && opcionMaterial.dataset.manualId) ? Number(opcionMaterial.dataset.manualId) : null,
-    cortes,
+// ---------------------------------------------------------------- cliente
+function datosCliente(){
+  return {
+    contacto: campo('contacto').value.trim(),
+    telefono: campo('telefono').value.trim(),
+    email: campo('email').value.trim() || null,
+    fecha: campo('fecha').value || null,
   };
+}
 
-  const btn = document.querySelector('.btn-primary');
+function editarCliente(){
+  campo('formCliente').hidden = false;
+  campo('clienteResumen').hidden = true;
+  campo(campo('contacto').value.trim() ? 'telefono' : 'contacto').focus();
+}
+
+// Deja el cliente en una línea. Devuelve false si falta un dato obligatorio.
+function cerrarCliente(){
+  const c = datosCliente();
+  if (!c.contacto || !c.telefono){
+    editarCliente();
+    mostrarMensaje('err', 'Completá el nombre y el teléfono del cliente.');
+    return false;
+  }
+  mostrarMensaje('', '');
+  campo('resumenNombre').textContent = c.contacto;
+  campo('resumenTelefono').textContent = c.telefono;
+  campo('resumenFecha').textContent = c.fecha ? c.fecha.split('-').reverse().join('/') : '';
+  campo('formCliente').hidden = true;
+  campo('clienteResumen').hidden = false;
+  return true;
+}
+
+campo('btnEditarCliente').addEventListener('click', editarCliente);
+campo('formCliente').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (cerrarCliente()) campo('material').focus();
+});
+
+// ---------------------------------------------------------------- calcular (sin guardar)
+let calculando = false;
+let ultimoCalculo = null;  // datos con los que se hizo el diagrama que se ve
+
+const refrescar = iniciarPedido({
+  alCalcular: calcularCortes,
+  alCambiar(datos){
+    campo('planoDesactualizado').hidden = ultimoCalculo === null || JSON.stringify(datos) === ultimoCalculo;
+    if (calculando) return {texto: 'Calculando...', ocupado: true};
+    return ultimoCalculo === null ? 'Calcular cortes' : 'Recalcular cortes';
+  },
+});
+
+async function calcularCortes(){
+  const datos = datosDeCorte();
+  calculando = true;
+  refrescar();
+  mostrarMensajePlano('', '');
+  try{
+    const data = await pedirJson('/dashboard/calcular-cortes', conJson('POST', datos), 'No se pudieron calcular los cortes');
+    ultimoCalculo = JSON.stringify(datos);
+    campo('planoVacio').hidden = true;
+    renderPlano('nueva-solicitud', data);
+  }catch(err){
+    mostrarMensajePlano('err', err.message || 'No se pudieron calcular los cortes.');
+  }finally{
+    calculando = false;
+    refrescar();
+  }
+}
+
+// ---------------------------------------------------------------- crear
+campo('btnCrear').addEventListener('click', async () => {
+  if (!cerrarCliente()) return;
+  const datos = {...datosCliente(), ...datosDeCorte()};
+  const falta = datos.con_material && !datos.material ? 'Elegí el material.'
+    : !datos.tipo_corte ? 'Elegí el tipo de corte.'
+    : !datos.cortes.length ? 'Cargá al menos un corte.' : '';
+  if (falta){
+    mostrarMensaje('err', falta);
+    return;
+  }
+  const btn = campo('btnCrear');
   btn.disabled = true;
   btn.textContent = 'Creando...';
-
   try{
-    const res = await fetch('/dashboard/solicitudes', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(datos),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok){
-      throw new Error(data.detail ? JSON.stringify(data.detail) : 'Ocurrió un error');
-    }
+    const data = await pedirJson('/dashboard/solicitudes', conJson('POST', datos), 'Ocurrió un error');
     location.href = `/dashboard/solicitudes/${data.id}`;
   }catch(err){
     mostrarMensaje('err', err.message || 'No se pudo crear la solicitud.');
     btn.disabled = false;
     btn.textContent = 'Crear solicitud';
   }
-}
+});
 </script>
 {% endblock %}

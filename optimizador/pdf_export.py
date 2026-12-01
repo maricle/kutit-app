@@ -187,6 +187,7 @@ def _pagina_cabecera(
     datos = [
         ("Número de orden", config.numero_orden),
         *([("Material", material)] if material else []),
+        *([("Tipo de corte", config.tipo_corte)] if config.tipo_corte else []),
         ("Cliente", config.cliente),
         ("Fecha", config.fecha),
         ("Placas usadas", f"{resultado.placas_usadas}"),

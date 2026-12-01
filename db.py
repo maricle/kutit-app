@@ -144,6 +144,13 @@ async def init_db():
             "ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS token_publico TEXT NOT NULL "
             "DEFAULT replace(gen_random_uuid()::text, '-', '')"
         )
+        # Los pedidos que ya existían se cortaban con la router.
+        await con.execute(
+            "ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS tipo_corte TEXT NOT NULL DEFAULT 'router'"
+        )
+        # kerf_mm y margen_mm (sin prefijo) son los de la router.
+        for columna in ("laser_kerf_mm NUMERIC NOT NULL DEFAULT 0.2", "laser_margen_mm NUMERIC NOT NULL DEFAULT 0"):
+            await con.execute(f"ALTER TABLE configuracion_maquina ADD COLUMN IF NOT EXISTS {columna}")
         # imagenes: PNG en base64 de cada placa, del mismo cálculo que los
         # archivos. huella: identifica el pedido con el que se calculó.
         # pdf_cliente: el PDF sin las métricas de facturación internas.
@@ -215,11 +222,13 @@ async def crear_solicitud(datos) -> int:
     async with pool.acquire() as con, con.transaction():
         solicitud_id = await con.fetchval(
             """INSERT INTO solicitudes
-               (contacto, telefono, email, fecha, con_material, material, material_id, material_manual_id, estado)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'esperando_confirmacion_whatsapp')
+               (contacto, telefono, email, fecha, con_material, material, material_id, material_manual_id,
+                tipo_corte, estado)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'esperando_confirmacion_whatsapp')
                RETURNING id""",
             datos.contacto, datos.telefono, datos.email, datos.fecha or _hoy_argentina(),
             int(datos.con_material), datos.material, datos.material_id, datos.material_manual_id,
+            datos.tipo_corte.value,
         )
         for c in datos.cortes:
             await _insertar_linea(con, solicitud_id, c)
@@ -254,6 +263,9 @@ async def actualizar_solicitud(solicitud_id: int, datos):
             if valor is not None:
                 valores.append(_decimal_limpio(valor) if campo == "espesor_canto_mm" else valor)
                 campos.append(f"{campo} = ${len(valores)}")
+        if datos.tipo_corte is not None:
+            valores.append(datos.tipo_corte.value)
+            campos.append(f"tipo_corte = ${len(valores)}")
         if datos.con_material is not None:
             # material/material_id/material_manual_id sólo tienen sentido junto con
             # con_material, y a diferencia de los campos de arriba sí necesitan poder
@@ -403,14 +415,17 @@ async def obtener_configuracion_maquina() -> dict:
 
 async def guardar_configuracion_maquina(
     kerf_mm: float, margen_mm: float, modo_canto: str, espesor_canto_default_mm: float, canto_umbral_mm: float,
+    laser_kerf_mm: float, laser_margen_mm: float,
 ):
     pool = await get_pool()
     await pool.execute(
         """UPDATE configuracion_maquina
-           SET kerf_mm = $1, margen_mm = $2, modo_canto = $3, espesor_canto_default_mm = $4, canto_umbral_mm = $5
+           SET kerf_mm = $1, margen_mm = $2, modo_canto = $3, espesor_canto_default_mm = $4, canto_umbral_mm = $5,
+               laser_kerf_mm = $6, laser_margen_mm = $7
            WHERE id = 1""",
         _decimal_limpio(kerf_mm), _decimal_limpio(margen_mm), modo_canto,
         _decimal_limpio(espesor_canto_default_mm), _decimal_limpio(canto_umbral_mm),
+        _decimal_limpio(laser_kerf_mm), _decimal_limpio(laser_margen_mm),
     )
 
 

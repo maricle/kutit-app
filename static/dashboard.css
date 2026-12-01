@@ -88,6 +88,31 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
 .l-opciones-caja label{ display:inline-flex; align-items:center; gap:5px; margin:0; }
 .l-opciones-caja .l-opciones-material{ flex-direction:row-reverse; }
 
+/* ── Nueva solicitud y detalle: todo más chico, para enfocarse en los cortes ── */
+.panel-compacto{ font-size:13px; }
+.panel-compacto .small{ font-size:12px; }
+.panel-compacto .card-body{ padding:8px 12px; }
+.panel-compacto .card-header{ padding:5px 12px; }
+.panel-compacto .card-header h6{ font-size:13px; }
+.panel-compacto .form-control{ height:28px; padding:2px 6px; font-size:13px; }
+.panel-compacto textarea.form-control{ height:auto; }
+.panel-compacto label{ font-size:11.5px; margin-bottom:1px; }
+.panel-compacto .btn-sm{ font-size:12.5px; padding:3px 9px; }
+.panel-compacto #tablaLineas{ margin-bottom:0; }
+.panel-compacto #tablaLineas .form-control{ height:26px; }
+.panel-compacto #tablaLineas .l-opciones-btn{ padding:2px 6px; font-size:12px; }
+.panel-compacto #tablaLineas .l-opciones-caja label{ font-size:12.5px; }
+
+.cliente-campos, .barra-corte{ display:flex; flex-wrap:wrap; align-items:flex-end; gap:6px 10px; }
+.cliente-campos[hidden], .pedido-resumen[hidden]{ display:none; }
+.campo-nombre{ flex:0 1 210px; } .campo-telefono{ flex:0 1 150px; } .campo-email{ flex:0 1 200px; }
+.campo-fecha{ flex:0 1 135px; } .campo-canto{ flex:0 1 130px; }
+.barra-corte #material{ width:230px; max-width:100%; }
+.barra-corte #tipoCorte{ width:130px; }
+.barra-corte #calcularAyuda{ align-self:center; }
+.barra-corte-check{ margin-left:auto; align-self:center; }
+.panel-compacto .barra-corte-check label{ font-size:12.5px; line-height:1.5rem; }
+
 /* ── Detalle del pedido ── */
 .pedido-resumen, .pedido-descargas, .pedido-acciones-botones{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
 .pedido-descargas, .pedido-acciones-botones{ gap:8px; }

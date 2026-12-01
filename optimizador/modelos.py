@@ -212,6 +212,7 @@ class Config:
     numero_orden: str = "-"
     cliente: str = "-"
     fecha: str = "-"
+    tipo_corte: str = ""
 
     @property
     def largo_util(self) -> float:

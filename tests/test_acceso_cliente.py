@@ -18,6 +18,7 @@ class BaseEnMemoria:
         self.solicitud = {
             "id": 7, "contacto": "Ana", "telefono": "1", "email": None, "fecha": None,
             "con_material": 1, "material": "MDF 15", "material_id": None, "material_manual_id": 3,
+            "tipo_corte": "router",
             "estado": "confirmada", "etapa_produccion": "por_hacer", "espesor_canto_mm": None,
             "creado_en": datetime(2026, 11, 30, tzinfo=timezone.utc), "token_publico": TOKEN,
             "cortes": [{
@@ -39,7 +40,7 @@ class BaseEnMemoria:
         return self.manual
 
     async def obtener_configuracion_maquina(self):
-        return {"kerf_mm": 6, "margen_mm": 10, "modo_canto": "agregar",
+        return {"kerf_mm": 6, "margen_mm": 10, "laser_kerf_mm": 0.2, "laser_margen_mm": 0, "modo_canto": "agregar",
                 "espesor_canto_default_mm": 0.45, "canto_umbral_mm": 0}
 
     async def guardar_plano_generado(self, _id, resumen, dxf_zip, pdf, etiquetas_pdf, imagenes, huella,

@@ -35,6 +35,7 @@ def calcular_resultado(
     numero_orden: str = "-",
     cliente: str = "-",
     fecha: str = "-",
+    tipo_corte: str = "",
 ) -> Resultado:
     """Corre el nesting real (empaquetador guillotina de Kutit Adrian) sobre
     los cortes dados. Todos los parámetros de máquina/canto/veta vienen
@@ -55,6 +56,7 @@ def calcular_resultado(
         numero_orden=numero_orden,
         cliente=cliente,
         fecha=fecha,
+        tipo_corte=tipo_corte,
     )
     piezas = piezas_desde_cortes(cortes, cfg.espesor_canto)
     aplicar_modo_canto_a_todas(piezas, cfg.modo_canto, cfg.canto_umbral)

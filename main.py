@@ -24,6 +24,7 @@ import optimizador
 import security
 import vision_extract
 from models import (
+    CalculoCortesIn,
     CancelarIn,
     ConfiguracionMaquinaIn,
     DistribucionIn,
@@ -33,6 +34,7 @@ from models import (
     MaterialManualIn,
     MedidaMaterialIn,
     SolicitudCorteIn,
+    TipoCorte,
     SolicitudCorteUpdate,
 )
 
@@ -151,6 +153,7 @@ ESTADOS_LABELS = {
     "confirmada": "Confirmada",
     "cancelada": "Cancelada",
 }
+TIPOS_CORTE = {"router": "Router", "laser": "Láser"}
 ETAPAS_LABELS = {
     "por_hacer": "Por hacer",
     "en_proceso": "En proceso",
@@ -201,6 +204,8 @@ async def crear_solicitud_endpoint(request: Request):
         datos = SolicitudCorteIn.model_validate(payload)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors())
+    # El tipo de corte lo elige el personal. Los formularios ya cotizan con la router.
+    datos.tipo_corte = TipoCorte.router
     for c in datos.cortes:
         c.forma = None  # las piezas con forma (DXF) se cargan solo desde el panel interno
 
@@ -652,7 +657,8 @@ async def _empresa_para_pdf() -> dict:
 @app.post("/dashboard/configuracion", dependencies=[Depends(requerir_sesion)])
 async def guardar_configuracion_endpoint(datos: ConfiguracionMaquinaIn):
     await db.guardar_configuracion_maquina(
-        datos.kerf_mm, datos.margen_mm, datos.modo_canto, datos.espesor_canto_default_mm, datos.canto_umbral_mm
+        datos.kerf_mm, datos.margen_mm, datos.modo_canto, datos.espesor_canto_default_mm, datos.canto_umbral_mm,
+        datos.laser_kerf_mm, datos.laser_margen_mm,
     )
     return {"ok": True}
 
@@ -725,6 +731,7 @@ async def nueva_solicitud_page(request: Request):
             "materiales": materiales,
             "materiales_manuales": materiales_manuales,
             "opciones_material": _opciones_material(materiales, materiales_manuales),
+            "tipos_corte": TIPOS_CORTE,
             "active_nav": "nueva",
         },
     )
@@ -822,6 +829,7 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
             "materiales": materiales,
             "materiales_manuales": materiales_manuales,
             "opciones_material": _opciones_material(materiales, materiales_manuales),
+            "tipos_corte": TIPOS_CORTE,
             "cortes_json": [
                 {k: c[k] for k in (
                     "descripcion", "cantidad", "alto", "ancho", "canto_1", "canto_2", "canto_3", "canto_4",
@@ -931,19 +939,29 @@ async def enviar_a_odoo(solicitud_id: int):
 
 # ---------------------------------------------------------------- plano de corte (panel interno)
 
-async def _calcular_plano(solicitud_id: int) -> tuple[list[tuple[str | None, optimizador.Resultado]], list[str]]:
+def _parametros_corte(maquina: dict, tipo_corte: str) -> tuple[float, float]:
+    """(ancho de corte, margen) en mm, según con qué se corta."""
+    prefijo = "laser_" if tipo_corte == "laser" else ""
+    return float(maquina[f"{prefijo}kerf_mm"]), float(maquina[f"{prefijo}margen_mm"])
+
+
+async def _calcular_plano(solicitud: dict) -> tuple[list[tuple[str | None, optimizador.Resultado]], dict]:
     """Corre el nesting por separado para cada material del pedido (nunca se
     mezclan piezas de distinto material en una misma placa). Devuelve
-    [(nombre de material, Resultado)] y los materiales que quedaron afuera
-    por no tener medida de placa configurada."""
-    solicitud = await obtener_o_404(solicitud_id)
+    [(nombre de material, Resultado)] y el resumen con las imágenes. No
+    guarda nada: `solicitud` puede ser una que todavía no se creó."""
     grupos, sin_medida = await _grupos_con_medida(solicitud)
     if not grupos:
-        raise HTTPException(
-            status_code=400,
-            detail="Esta solicitud no tiene un material con medida configurada — no se puede calcular el plano.",
-        )
+        if sin_medida:
+            detalle = f"Falta la medida de placa de {', '.join(sin_medida)}. Cargala en Precios para poder calcular."
+        elif not solicitud.get("con_material"):
+            detalle = "El cliente trae su placa: sin su medida no se puede calcular."
+        else:
+            detalle = "Cargá al menos un corte."
+        raise HTTPException(status_code=400, detail=detalle)
     maquina = await db.obtener_configuracion_maquina()
+    tipo_corte = solicitud["tipo_corte"]
+    kerf_mm, margen_mm = _parametros_corte(maquina, tipo_corte)
     espesor_canto = (
         float(solicitud["espesor_canto_mm"])
         if solicitud.get("espesor_canto_mm") is not None
@@ -956,19 +974,26 @@ async def _calcular_plano(solicitud_id: int) -> tuple[list[tuple[str | None, opt
             resultado = await asyncio.to_thread(
                 optimizador.calcular_resultado,
                 grupo["cortes"], ancho, largo,
-                kerf_mm=float(maquina["kerf_mm"]),
-                margen_mm=float(maquina["margen_mm"]),
+                kerf_mm=kerf_mm,
+                margen_mm=margen_mm,
                 modo_canto=maquina["modo_canto"],
                 espesor_canto_mm=espesor_canto,
                 canto_umbral_mm=float(maquina["canto_umbral_mm"]),
                 tiene_veta=tiene_veta,
-                numero_orden=str(solicitud_id), cliente=solicitud["contacto"],
+                numero_orden=str(solicitud.get("id") or "-"), cliente=solicitud.get("contacto") or "-",
+                tipo_corte=f"{TIPOS_CORTE[tipo_corte]} ({kerf_mm:g} mm)",
                 fecha=str(solicitud["creado_en"].date()) if solicitud.get("creado_en") else "-",
             )
         except optimizador.OptimizadorError as exc:
             raise HTTPException(status_code=400, detail=f"{grupo['material'] or 'Material'}: {exc}")
         resultados.append((grupo["material"], resultado))
-    return resultados, sin_medida
+
+    resumen = await asyncio.to_thread(optimizador.resumen_de_grupos, resultados)
+    resumen.update(
+        materiales_sin_medida=sin_medida, tipo_corte=tipo_corte, tipo_corte_nombre=TIPOS_CORTE[tipo_corte],
+        corte_mm=kerf_mm, margen_mm=margen_mm,
+    )
+    return resultados, resumen
 
 
 def _generar_archivos_plano(grupos, empresa: dict | None = None) -> tuple[bytes, bytes, bytes | None, bytes]:
@@ -1001,6 +1026,7 @@ def _huella_plano(solicitud: dict) -> str:
         "material": solicitud.get("material"),
         "material_id": solicitud.get("material_id"),
         "material_manual_id": solicitud.get("material_manual_id"),
+        "tipo_corte": solicitud["tipo_corte"],
         "espesor_canto_mm": float(espesor) if espesor is not None else None,
         "cortes": [{k: c.get(k) for k in _CAMPOS_HUELLA_CORTE} for c in solicitud["cortes"]],
     }
@@ -1014,13 +1040,10 @@ def _placas_con_imagenes(resumen: dict, imagenes: list[str]) -> list[dict]:
 
 
 async def _generar_y_guardar_plano(solicitud: dict) -> dict:
-    # La huella es la del pedido leído ANTES de calcular: si alguien lo edita
-    # mientras tanto, el plano queda marcado como desactualizado.
+    # El plano y la huella salen del mismo pedido ya leído: si alguien lo
+    # edita mientras tanto, queda marcado como desactualizado.
     huella = _huella_plano(solicitud)
-    grupos, sin_medida = await _calcular_plano(solicitud["id"])
-    resumen = await asyncio.to_thread(optimizador.resumen_de_grupos, grupos)
-    resumen["materiales_sin_medida"] = sin_medida
-
+    grupos, resumen = await _calcular_plano(solicitud)
     empresa = await _empresa_para_pdf()
     dxf_zip, pdf, etiquetas_pdf, pdf_cliente = await asyncio.to_thread(_generar_archivos_plano, grupos, empresa)
     await db.guardar_plano_generado(
@@ -1082,6 +1105,14 @@ def _resumen_sin_imagenes(resumen: dict) -> dict:
         **resumen,
         "placas": [{k: v for k, v in p.items() if k != "imagen_base64"} for p in resumen["placas"]],
     }
+
+
+@app.post("/dashboard/calcular-cortes", dependencies=[Depends(requerir_sesion)])
+async def calcular_cortes_endpoint(datos: CalculoCortesIn):
+    """Diagrama de una solicitud que todavía no se creó (Nueva solicitud).
+    No guarda nada ni pasa por Odoo."""
+    _, resumen = await _calcular_plano(datos.model_dump(mode="json"))
+    return resumen
 
 
 @app.post("/dashboard/solicitudes/{solicitud_id}/plano", dependencies=[Depends(requerir_sesion)])
