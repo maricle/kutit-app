@@ -1,0 +1,47 @@
+{# Solapa Diagramas: las placas las completa `renderPlano` (static/panel_pedido.js). #}
+{% if sol and not tiene_medida_material %}
+<div class="alert alert-warning py-2 mb-2" id="planoNoCalculable">
+  <strong>No se puede calcular el plano.</strong>
+  {% if not sol.con_material %}
+  El cliente trae su placa y el pedido no tiene guardada la medida.
+  {% elif materiales_sin_medida %}
+  Falta la medida de placa de <strong>{{ materiales_sin_medida | join(', ') }}</strong>. Revisá que el material elegido sea el correcto y cargale ancho y largo en <a href="/dashboard/precios">Precios</a>.
+  {% else %}
+  El pedido no tiene piezas cargadas.
+  {% endif %}
+  {% if plano_generado %}Abajo está el último plano que se calculó.{% endif %}
+</div>
+{% endif %}
+<div class="alert alert-warning py-2 mb-2" id="planoDesactualizado"{{ ' hidden' if not plano_desactualizado }}>
+  {% if sol %}
+  <strong>⚠ El diagrama, el DXF, el PDF y las etiquetas son del cálculo anterior.</strong>
+  El pedido cambió después, o el plano es de una versión anterior del sistema. Volvé a Cortes y calculá de nuevo.
+  Con los cambios guardados, el cliente no puede ver el plano hasta que lo recalcules.
+  {% else %}
+  <strong>⚠ Este diagrama es del cálculo anterior.</strong> Hubo cambios después. Volvé a Cortes y calculá de nuevo.
+  {% endif %}
+</div>
+
+<div class="diagrama-cabecera">
+  <div id="planoResumen"></div>
+  {% if sol %}
+  {# Las del plano se habilitan cuando hay uno calculado; el CSV, siempre. #}
+  {% macro descarga(tipo, texto) -%}
+  <a class="btn btn-outline-secondary btn-sm descarga-plano {{ 'disabled' if not plano_generado }}" href="/dashboard/solicitudes/{{ sol.id }}/plano/{{ tipo }}"
+     {%- if not plano_generado %} aria-disabled="true" tabindex="-1"{% endif %}><i class="fas fa-download fa-sm mr-1"></i>{{ texto }}</a>
+  {%- endmacro %}
+  <div class="pedido-descargas">
+    {{ descarga('dxf', 'DXF') }}
+    {{ descarga('pdf', 'PDF') }}
+    {{ descarga('etiquetas', 'Etiquetas') }}
+    <a class="btn btn-outline-secondary btn-sm" href="/solicitudes/{{ sol.id }}/csv"><i class="fas fa-download fa-sm mr-1"></i>CSV</a>
+  </div>
+  {% endif %}
+</div>
+{% if plano_generado %}
+<p class="text-muted small mb-2" id="planoGuardadoInfo">Calculado el {{ plano_generado.generado_en.strftime('%d/%m/%Y %H:%M') }}</p>
+{% endif %}
+
+<div id="planoMsg" class="d-none" role="status"></div>
+<p class="text-muted mb-0" id="planoVacio" hidden></p>
+<div id="planoPlacas" class="placas-diagrama"></div>

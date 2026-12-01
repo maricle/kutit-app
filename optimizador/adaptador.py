@@ -46,6 +46,7 @@ def piezas_desde_cortes(cortes: list[dict], espesor_canto: float) -> list[Pieza]
                     nombre_base=nombre,
                     indice_en_grupo=indice,
                     cantidad_en_grupo=total_por_nombre[nombre],
+                    forma=c.get("forma") or None,
                 )
             )
     return piezas

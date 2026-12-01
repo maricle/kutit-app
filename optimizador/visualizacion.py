@@ -16,6 +16,8 @@ genera PNG, solo el PDF y el DXF.
 
 from __future__ import annotations
 
+import formas
+
 from . import colores
 from .modelos import PiezaColocada, Placa, Resultado
 
@@ -71,7 +73,7 @@ def _dibujar_etiqueta(ax, pc: PiezaColocada, placa: Placa, codigo: str, cantidad
 def dibujar_placa(ax, placa: Placa, resultado: Resultado, colores_grupo: dict[colores.ClaveGrupo, str]) -> None:
     """Dibuja una placa completa con todas sus piezas en el eje dado."""
     from matplotlib.colors import to_rgba
-    from matplotlib.patches import Rectangle
+    from matplotlib.patches import Polygon, Rectangle
 
     config = resultado.config
     codigos_grupo = colores.codigos_grupo(resultado)
@@ -102,10 +104,24 @@ def dibujar_placa(ax, placa: Placa, resultado: Resultado, colores_grupo: dict[co
     for pc in placa.piezas:
         clave = colores.clave_grupo(pc.pieza.nombre_base, pc.pieza.largo_final, pc.pieza.ancho_final)
         color_relleno = to_rgba(colores_grupo[clave], colores.ALPHA_GRUPO)
-        ax.add_patch(
-            Rectangle((pc.x, pc.y), pc.ancho_x, pc.alto_y, facecolor=color_relleno,
-                       edgecolor=COLOR_BORDE_PIEZA, linewidth=1.0, zorder=3)
-        )
+        if pc.pieza.forma:
+            # Pieza con forma: rectángulo que ocupa punteado, forma real
+            # rellena y calados en blanco encima.
+            ax.add_patch(
+                Rectangle((pc.x, pc.y), pc.ancho_x, pc.alto_y, facecolor="none",
+                           edgecolor="#9E9E9E", linewidth=0.6, linestyle="--", zorder=3)
+            )
+            for contorno in formas.ubicar(pc.pieza.forma, pc.x, pc.y, pc.rotada):
+                ax.add_patch(Polygon(
+                    contorno["puntos"], closed=True,
+                    facecolor="white" if contorno["hueco"] else color_relleno,
+                    edgecolor=COLOR_BORDE_PIEZA, linewidth=0.8, zorder=4 if contorno["hueco"] else 3,
+                ))
+        else:
+            ax.add_patch(
+                Rectangle((pc.x, pc.y), pc.ancho_x, pc.alto_y, facecolor=color_relleno,
+                           edgecolor=COLOR_BORDE_PIEZA, linewidth=1.0, zorder=3)
+            )
         _dibujar_cantos(ax, pc)
         _dibujar_etiqueta(ax, pc, placa, codigos_grupo[clave], conteo[clave])
 

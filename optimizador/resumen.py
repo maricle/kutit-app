@@ -98,5 +98,22 @@ def metros_lineales_corte(resultado: Resultado) -> float:
     return sum(placa.longitud_cortes for placa in resultado.placas) / 1000.0
 
 
+def metros_recorrido_router(resultado: Resultado) -> float:
+    """Metros que recorre la router: el contorno de cada pieza por separado
+    (con calados si tiene forma). A diferencia de `metros_lineales_corte`,
+    que mide cortes de lado a lado de la placa como una seccionadora, es lo
+    mismo que cobra el presupuesto de Odoo (`calculos.metros_corte`)."""
+    import formas
+
+    total = 0.0
+    for placa in resultado.placas:
+        for pc in placa.piezas:
+            por_pieza = formas.metros_por_pieza(pc.pieza.forma)
+            if por_pieza is None:
+                por_pieza = 2 * (pc.ancho_x + pc.alto_y) / 1000
+            total += por_pieza
+    return total
+
+
 def cantidad_cortes(resultado: Resultado) -> int:
     return sum(placa.cortes for placa in resultado.placas)

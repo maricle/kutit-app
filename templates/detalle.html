@@ -1,369 +1,212 @@
 {% extends "_base_admin.html" %}
 {% block title %}Solicitud #{{ solicitud.id }} — Kutit{% endblock %}
-{% block page_heading %}Solicitud #{{ solicitud.id }}{% endblock %}
+{% block page_heading %}Pedido #{{ solicitud.id }}{% endblock %}
 
 {% block content %}
 {% set bloqueada = solicitud.etapa_produccion == 'terminado' %}
+{% set sol = solicitud %}
+<div class="panel-compacto">
 
-<div class="mb-3">
-  <span class="badge badge-secondary">{{ estado_label }}</span>
-  {% if etapa_label %}<span class="badge badge-secondary">{{ etapa_label }}</span>{% endif %}
-  {% if solicitud.odoo_pedido_nombre %}<span class="badge badge-success">Odoo: {{ solicitud.odoo_pedido_nombre }}</span>{% endif %}
-</div>
-
-{% if bloqueada %}
-<div class="alert alert-warning">Esta solicitud está <strong>terminada</strong> y ya no se puede editar.</div>
-{% endif %}
-
-{% if pedidos_anteriores %}
-<div class="card shadow mb-4">
-  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Pedidos anteriores de este cliente</h6></div>
-  <div class="card-body p-0">
-    <table class="table table-sm mb-0">
-      <tbody>
-        {% for p in pedidos_anteriores %}
-        <tr>
-          <td class="pl-3">#{{ p.id }}</td>
-          <td>{{ p.creado_en.strftime('%d/%m/%Y') if p.creado_en else '' }}</td>
-          <td>{{ p.estado_label }}</td>
-          <td class="text-right pr-3"><a href="/dashboard/solicitudes/{{ p.id }}">Ver</a></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-{% endif %}
-
-<div class="card shadow mb-4">
-  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Datos y material</h6></div>
+{# ── 1. Cliente: una línea; el resto se abre con "Editar" ── #}
+<div class="card shadow-sm mb-2">
   <div class="card-body">
-    <form id="formSolicitud">
-      <div class="form-row">
-        <div class="form-group col-md-6">
+    <div class="pedido-resumen">
+      <strong>{{ solicitud.contacto }}</strong>
+      <span>{{ solicitud.telefono }}</span>
+      {% if solicitud.fecha %}<span title="Fecha del pedido">{{ solicitud.fecha.split('-') | reverse | join('/') }}</span>{% endif %}
+      <span class="badge badge-secondary">{{ estado_label }}</span>
+      {% if etapa_label %}<span class="badge badge-secondary">{{ etapa_label }}</span>{% endif %}
+      {% if solicitud.odoo_pedido_nombre %}<span class="badge badge-success">Odoo: {{ solicitud.odoo_pedido_nombre }}</span>{% endif %}
+      <button type="button" class="btn btn-outline-secondary btn-sm ml-auto" data-toggle="collapse" data-target="#datosPedido" aria-expanded="false" aria-controls="datosPedido">{{ 'Ver datos' if bloqueada else 'Editar' }}</button>
+    </div>
+    <div class="collapse" id="datosPedido">
+      <div class="cliente-campos pt-2">
+        <div class="campo-nombre">
           <label for="contacto">Nombre y apellido</label>
           <input type="text" class="form-control" id="contacto" value="{{ solicitud.contacto }}" {{ 'disabled' if bloqueada }}>
         </div>
-        <div class="form-group col-md-6">
+        <div class="campo-telefono">
           <label for="telefono">Teléfono / WhatsApp</label>
           <input type="text" class="form-control" id="telefono" value="{{ solicitud.telefono }}" {{ 'disabled' if bloqueada }}>
         </div>
-        <div class="form-group col-md-6">
+        <div class="campo-email">
           <label for="email">Email</label>
           <input type="email" class="form-control" id="email" value="{{ solicitud.email or '' }}" {{ 'disabled' if bloqueada }}>
         </div>
-        <div class="form-group col-md-6">
+        <div class="campo-fecha">
           <label for="fecha">Fecha</label>
           <input type="date" class="form-control" id="fecha" value="{{ solicitud.fecha or '' }}" {{ 'disabled' if bloqueada }}>
         </div>
-        <div class="form-group col-md-6">
+        <div class="campo-canto">
           <label for="espesorCanto">Espesor de canto (mm)</label>
           <input type="number" step="0.01" min="0" class="form-control" id="espesorCanto"
                  value="{{ solicitud.espesor_canto_mm if solicitud.espesor_canto_mm is not none else '' }}"
-                 placeholder="Default de Configuración de máquina" {{ 'disabled' if bloqueada }}>
-          <small class="form-text text-muted">Vacío = usa el default de <a href="/dashboard/configuracion">Configuración de máquina</a>.</small>
-        </div>
-        <div class="form-group col-md-12 form-check">
-          <input type="checkbox" class="form-check-input" id="conMaterial" {{ 'checked' if solicitud.con_material }} {{ 'disabled' if bloqueada }}>
-          <label class="form-check-label" for="conMaterial">Con material provisto</label>
+                 placeholder="General" title="Vacío = el de Configuración" {{ 'disabled' if bloqueada }}>
         </div>
       </div>
-    </form>
-  </div>
-</div>
-
-<div class="card shadow mb-4">
-  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Piezas</h6></div>
-  <div class="card-body">
-    {% if not bloqueada %}
-    <p class="text-muted small">Subí la foto que te mandó el cliente (no se guarda, solo se usa para leer las medidas), pegá el listado o cargá las piezas a mano, y tocá "Guardar cambios". En "Material" dejá <em>Principal</em> o elegí otro para las piezas que van en un material distinto (ej. el fondo).</p>
-    {% endif %}
-    {% include "_tabla_lineas.html" %}
-
-    <div class="btn-group flex-wrap" role="group">
-      {% if not bloqueada %}
-      <button type="button" class="btn btn-primary" onclick="guardarCambios({{ solicitud.id }})">Guardar cambios</button>
+      {% if placas_necesarias is not none %}
+      <p class="text-muted mt-2 mb-0">Planchas estimadas solo por superficie: <strong>{{ placas_necesarias }}</strong>
+        {%- if placas_por_material|length > 1 %} ({% for p in placas_por_material %}{{ p.material }}: {{ p.placas }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}.
+        La cantidad real es la del diagrama.</p>
       {% endif %}
-      {% if solicitud.estado == 'esperando_confirmacion_whatsapp' %}
-      <button type="button" class="btn btn-outline-secondary" onclick="confirmarSolicitud({{ solicitud.id }})">Confirmar (llegó el WhatsApp)</button>
-      {% endif %}
-      {% if solicitud.estado == 'confirmada' and not bloqueada %}
-      <button type="button" class="btn btn-outline-danger" onclick="cancelarSolicitud({{ solicitud.id }})">Cancelar solicitud</button>
-      {% endif %}
-      {% if solicitud.estado != 'cancelada' %}
-      <button type="button" class="btn btn-outline-secondary" onclick="enviarAOdoo({{ solicitud.id }})">
-        {{ 'Reenviar a Odoo' if solicitud.odoo_pedido_id else 'Enviar presupuesto a Odoo' }}
-      </button>
-      {% endif %}
-      <a href="/solicitudes/{{ solicitud.id }}/csv" class="btn btn-outline-secondary">Descargar CSV</a>
-      <button type="button" class="btn btn-outline-danger" onclick="eliminarSolicitud({{ solicitud.id }})">Eliminar definitivamente</button>
     </div>
-
-    <div id="msgBox" class="d-none mt-3"></div>
   </div>
 </div>
 
-<div class="card shadow mb-4">
-  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Material</h6></div>
-  <div class="card-body">
-    <div class="form-row align-items-end">
-      <div class="form-group col-md-6" id="materialField">
-        <label for="material">Placa principal</label>
-        <select class="form-control" id="material" {{ 'disabled' if bloqueada }}>
-          {% if materiales %}
-          <optgroup label="Odoo">
-            {% for m in materiales %}
-            <option value="{{ m.nombre }}" data-id="{{ m.id }}" {{ 'selected' if solicitud.material_id == m.id else '' }}>{{ m.nombre }}</option>
-            {% endfor %}
-          </optgroup>
-          {% endif %}
-          {% if materiales_manuales %}
-          <optgroup label="Propios">
-            {% for m in materiales_manuales %}
-            <option value="{{ m.nombre }}" data-manual-id="{{ m.id }}" {{ 'selected' if solicitud.material_manual_id == m.id else '' }}>{{ m.nombre }}</option>
-            {% endfor %}
-          </optgroup>
-          {% endif %}
-          {% if solicitud.material and not solicitud.material_id and not solicitud.material_manual_id
-             and solicitud.material not in (materiales|map(attribute='nombre')|list + materiales_manuales|map(attribute='nombre')|list) %}
-          <option value="{{ solicitud.material }}" selected>{{ solicitud.material }}</option>
-          {% endif %}
-        </select>
-      </div>
-      <div class="form-group col-md-6">
-        <label>Planchas necesarias</label>
-        <div class="form-control-plaintext font-weight-bold">{{ placas_necesarias if placas_necesarias is not none else '—' }}</div>
-        {% if placas_por_material|length > 1 %}
-        <ul class="small text-muted pl-3 mb-0">
-          {% for p in placas_por_material %}<li>{{ p.material }}: {{ p.placas }}</li>{% endfor %}
-        </ul>
-        {% endif %}
-      </div>
-    </div>
-    {% if solicitud.con_material and materiales_sin_medida %}
-    <p class="text-muted small mb-0">Sin medida de placa configurada: <strong>{{ materiales_sin_medida | join(', ') }}</strong>. Cargá el ancho/largo en el <a href="/dashboard/precios">panel de precios</a> para calcular planchas y plano de corte de ese material.</p>
-    {% endif %}
-  </div>
-</div>
-
-{% if tiene_medida_material %}
-<div class="card shadow mb-4">
-  <div class="card-header py-3"><h6 class="m-0 font-weight-bold">Plano de corte</h6></div>
-  <div class="card-body">
-    {% if plano_generado %}
-    <p class="text-muted small mb-2" id="planoGuardadoInfo">
-      Último plano calculado el {{ plano_generado.generado_en.strftime('%d/%m/%Y %H:%M') }} —
-      {{ plano_generado.resumen.num_placas }} placa(s), {{ plano_generado.resumen.aprovechamiento }}% aprovechamiento.
-      Los archivos de abajo son de ese cálculo; volvé a calcular si cambiaste piezas o la configuración de máquina.
-    </p>
-    {% endif %}
-    <button type="button" class="btn btn-primary btn-sm mb-2" id="btnCalcularPlano" onclick="calcularPlano({{ solicitud.id }})">Calcular plano de corte</button>
-    <div class="btn-group btn-group-sm mb-2 ml-2" id="descargasPlano" style="{{ '' if plano_generado else 'display:none' }}">
-      <a class="btn btn-outline-secondary" href="/dashboard/solicitudes/{{ solicitud.id }}/plano/dxf">Descargar DXF</a>
-      <a class="btn btn-outline-secondary" href="/dashboard/solicitudes/{{ solicitud.id }}/plano/pdf">Descargar PDF</a>
-      <a class="btn btn-outline-secondary" href="/dashboard/solicitudes/{{ solicitud.id }}/plano/etiquetas">Descargar etiquetas</a>
-    </div>
-    <p class="text-muted small">Corre el optimizador real (corte guillotina, kerf, canto) — puede dar una distribución o un conteo de placas distinto al estimado de arriba, que es solo por área.</p>
-    <div id="planoMsg" class="d-none"></div>
-    <div id="planoResumen"></div>
-    <div id="planoPlacas" class="row"></div>
-  </div>
-</div>
+{% if bloqueada %}
+<div class="alert alert-warning py-2 mb-2">Esta solicitud está <strong>terminada</strong> y ya no se puede editar.</div>
 {% endif %}
+
+{# ── 2. Cortes y diagramas ── #}
+{% include "_solapas.html" %}
+
+{# ── Acciones: fijas abajo, con los mensajes al lado ── #}
+<div class="pedido-acciones">
+  <div id="msgBox" class="d-none" role="status"></div>
+  <div class="pedido-acciones-botones">
+    {% if not bloqueada %}
+    <button type="button" class="btn btn-outline-primary btn-sm" onclick="guardarCambios()">Guardar cambios</button>
+    {% endif %}
+    {% if solicitud.estado == 'esperando_confirmacion_whatsapp' %}
+    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="confirmarSolicitud()">Confirmar (llegó el WhatsApp)</button>
+    {% endif %}
+    {% if solicitud.estado != 'cancelada' %}
+    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="enviarAOdoo()">{{ 'Reenviar a Odoo' if solicitud.odoo_pedido_id else 'Enviar a Odoo' }}</button>
+    {% endif %}
+    <div class="dropup">
+      <button type="button" class="btn btn-outline-secondary btn-sm dropdown-toggle" id="btnMas" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">Más</button>
+      <div class="dropdown-menu" aria-labelledby="btnMas">
+        <a class="dropdown-item" href="{{ url_cliente }}" target="_blank" rel="noopener">Ver como cliente</a>
+        <button type="button" class="dropdown-item" id="btnCopiarEnlace">Copiar enlace del cliente</button>
+        <a class="dropdown-item" href="/dashboard/historial?pedido={{ solicitud.id }}">Historial de este cliente</a>
+        <div class="dropdown-divider"></div>
+        {% if solicitud.estado == 'confirmada' and not bloqueada %}
+        <button type="button" class="dropdown-item text-danger" onclick="cancelarSolicitud()">Cancelar solicitud</button>
+        {% endif %}
+        <button type="button" class="dropdown-item text-danger" onclick="eliminarSolicitud()">Eliminar definitivamente</button>
+      </div>
+    </div>
+    {% include "_acciones_solapa.html" %}
+  </div>
+</div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script src="/static/panel_lineas.js?v={{ static_v }}"></script>
 <script src="/static/visor_placas.js?v={{ static_v }}"></script>
+<script src="/static/panel_pedido.js?v={{ static_v }}"></script>
 <script>
+const ID = {{ solicitud.id }};
+const campo = id => document.getElementById(id);
+
 const tablaLineas = PanelLineas.crear({
   tbody: document.querySelector('#tablaLineas tbody'),
   opciones: {{ opciones_material | tojson }},
   lineas: {{ cortes_json | tojson }},
-  bloqueada: {{ 'true' if bloqueada else 'false' }},
-  onPegado: (n) => mostrarMensaje('ok', `Se cargaron ${n} pieza(s) pegadas — revisalas y tocá "Guardar cambios".`),
+  bloqueada: {{ 'true' if solicitud.etapa_produccion == 'terminado' else 'false' }},
+  onPegado: (n) => mostrarMensaje('ok', `Se cargaron ${n} pieza(s) pegadas. Revisalas.`),
 });
 
-function agregarListadoPegado(){
-  const area = document.getElementById('textoListado');
-  const n = tablaLineas.pegarTexto(area.value);
-  if (!n){
-    mostrarMensaje('err', 'No se reconoció ninguna pieza. Cada línea tiene que tener al menos largo y ancho (ej. "2 laterales 700x550").');
-    return;
-  }
-  area.value = '';
-  mostrarMensaje('ok', `Se agregaron ${n} pieza(s) del listado — revisalas y tocá "Guardar cambios".`);
-}
-
-const conMaterialCheck = document.getElementById('conMaterial');
-const materialField = document.getElementById('materialField');
-function actualizarVisibilidadMaterial(){
-  materialField.style.display = conMaterialCheck.checked ? '' : 'none';
-  tablaLineas.mostrarMaterial(conMaterialCheck.checked);
-}
-conMaterialCheck.addEventListener('change', actualizarVisibilidadMaterial);
-actualizarVisibilidadMaterial();
-
-function mostrarMensaje(tipo, texto){
-  const box = document.getElementById('msgBox');
-  if (!texto){ box.className = 'd-none mt-3'; return; }
-  box.className = 'alert mt-3 ' + (tipo === 'ok' ? 'alert-success' : 'alert-danger');
-  box.textContent = texto;
-}
-
-async function accion(url, method, body){
-  const res = await fetch(url, {
-    method,
-    headers: body !== undefined ? {'Content-Type': 'application/json'} : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  if (!res.ok){
-    const err = await res.json().catch(() => ({}));
-    mostrarMensaje('err', err.detail ? JSON.stringify(err.detail) : 'Ocurrió un error');
-    return false;
-  }
-  return true;
-}
-
-function recolectarLineas(){
-  return tablaLineas.recolectar().filter(c => c.alto > 0 && c.ancho > 0);
-}
-
-async function guardarCambios(id){
-  const materialSelect = document.getElementById('material');
-  const opcionMaterial = materialSelect.options[materialSelect.selectedIndex];
-  const conMaterial = conMaterialCheck.checked;
-  const datos = {
-    contacto: document.getElementById('contacto').value,
-    telefono: document.getElementById('telefono').value,
-    email: document.getElementById('email').value,
-    fecha: document.getElementById('fecha').value,
-    con_material: conMaterial,
-    material: conMaterial ? materialSelect.value : null,
-    material_id: (conMaterial && opcionMaterial && opcionMaterial.dataset.id && opcionMaterial.dataset.id !== 'None') ? Number(opcionMaterial.dataset.id) : null,
-    material_manual_id: (conMaterial && opcionMaterial && opcionMaterial.dataset.manualId) ? Number(opcionMaterial.dataset.manualId) : null,
-    espesor_canto_mm: document.getElementById('espesorCanto').value ? Number(document.getElementById('espesorCanto').value) : null,
-    cortes: recolectarLineas(),
+function recolectarDatos(){
+  return {
+    contacto: campo('contacto').value,
+    telefono: campo('telefono').value,
+    email: campo('email').value,
+    fecha: campo('fecha').value,
+    espesor_canto_mm: campo('espesorCanto').value ? Number(campo('espesorCanto').value) : null,
+    ...datosDeCorte(),
   };
-  if (await accion(`/solicitudes/${id}`, 'PUT', datos)){
+}
+
+// Lo que está guardado en el servidor, para saber si hay cambios sin guardar.
+let datosGuardados = JSON.stringify(recolectarDatos());
+const hayCambios = () => JSON.stringify(recolectarDatos()) !== datosGuardados;
+
+async function guardar(){
+  const datos = recolectarDatos();
+  await pedirJson(`/solicitudes/${ID}`, conJson('PUT', datos), 'No se pudieron guardar los cambios');
+  datosGuardados = JSON.stringify(datos);
+}
+
+async function guardarCambios(){
+  try{
+    await guardar();
     mostrarMensaje('ok', 'Cambios guardados. Recargando…');
-    // Recarga para actualizar planchas por material y el aviso de medidas.
     setTimeout(() => location.reload(), 700);
+  }catch(err){
+    mostrarMensaje('err', err.message);
   }
 }
 
-async function confirmarSolicitud(id){
-  if (await accion(`/solicitudes/${id}/confirmar`, 'POST')) location.href = '/dashboard';
+// ---------------------------------------------------------------- acciones
+async function accion(url, opciones){
+  try{
+    await pedirJson(url, opciones, 'Ocurrió un error');
+    location.href = '/dashboard';
+  }catch(err){
+    mostrarMensaje('err', err.message);
+  }
 }
-async function cancelarSolicitud(id){
+function confirmarSolicitud(){
+  accion(`/solicitudes/${ID}/confirmar`, {method: 'POST'});
+}
+function cancelarSolicitud(){
   const motivo = prompt('Motivo de cancelación (opcional):') || null;
-  if (await accion(`/solicitudes/${id}/cancelar`, 'POST', {motivo})) location.href = '/dashboard';
+  accion(`/solicitudes/${ID}/cancelar`, conJson('POST', {motivo}));
 }
-async function eliminarSolicitud(id){
-  if (!confirm('¿Eliminar esta solicitud de forma permanente?')) return;
-  if (await accion(`/solicitudes/${id}`, 'DELETE')) location.href = '/dashboard';
+function eliminarSolicitud(){
+  if (confirm('¿Eliminar esta solicitud de forma permanente?')) accion(`/solicitudes/${ID}`, {method: 'DELETE'});
 }
-async function enviarAOdoo(id){
-  const res = await fetch(`/solicitudes/${id}/odoo`, {method: 'POST'});
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok){
-    mostrarMensaje('err', data.detail || 'Ocurrió un error al enviar a Odoo');
-    return;
-  }
-  mostrarMensaje('ok', `Enviado a Odoo como ${data.odoo_pedido_nombre}.`);
-}
-
-async function cargarDesdeFoto(input){
-  const archivo = input.files[0];
-  if (!archivo) return;
-
-  const btn = document.getElementById('btnCargarFoto');
-  btn.disabled = true;
-  btn.textContent = 'Analizando foto...';
-  mostrarMensaje('', '');
-
-  const formData = new FormData();
-  formData.append('imagen', archivo);
-
+async function enviarAOdoo(){
   try{
-    const res = await fetch('/dashboard/extraer-piezas', {method: 'POST', body: formData});
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok){
-      throw new Error(data.detail || 'No se pudo leer la imagen');
-    }
-    if (!data.piezas || data.piezas.length === 0){
-      mostrarMensaje('err', 'No se encontraron piezas reconocibles en la foto.');
-      return;
-    }
-    tablaLineas.agregarVarias(data.piezas);
-    mostrarMensaje('ok', `Se agregaron ${data.piezas.length} pieza(s) desde la foto — revisalas y tocá "Guardar cambios".`);
+    const data = await pedirJson(`/solicitudes/${ID}/odoo`, {method: 'POST'}, 'Ocurrió un error al enviar a Odoo');
+    mostrarMensaje('ok', `Enviado a Odoo como ${data.odoo_pedido_nombre}.`);
   }catch(err){
-    mostrarMensaje('err', err.message || 'No se pudo extraer la info de la imagen.');
-  }finally{
-    btn.disabled = false;
-    btn.textContent = 'Cargar piezas desde foto';
-    input.value = '';
+    mostrarMensaje('err', err.message);
   }
 }
 
-function escaparHtml(t){
-  return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-
-function mostrarMensajePlano(tipo, texto){
-  const box = document.getElementById('planoMsg');
-  if (!texto){ box.className = 'd-none'; return; }
-  box.className = 'alert mt-2 ' + (tipo === 'ok' ? 'alert-success' : 'alert-danger');
-  box.textContent = texto;
-}
-
-async function calcularPlano(id){
-  const btn = document.getElementById('btnCalcularPlano');
-  btn.disabled = true;
-  btn.textContent = 'Calculando...';
-  mostrarMensajePlano('', '');
-  document.getElementById('planoPlacas').innerHTML = '';
-  document.getElementById('planoResumen').innerHTML = '';
-  document.getElementById('descargasPlano').style.display = 'none';
-
+campo('btnCopiarEnlace').addEventListener('click', async () => {
+  const url = new URL({{ url_cliente | tojson }}, window.location.origin).href;
   try{
-    const res = await fetch(`/dashboard/solicitudes/${id}/plano`, {method: 'POST'});
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || 'No se pudo calcular el plano');
-
-    document.getElementById('planoResumen').innerHTML = `
-      <p class="mb-2"><strong>${data.num_placas}</strong> placa(s) ·
-      <strong>${data.total_piezas}</strong> piezas ·
-      aprovechamiento <strong>${data.aprovechamiento}%</strong> ·
-      ${data.metros_corte} m de corte · ${data.metros_canto} m de canto</p>
-      ${(data.grupos || []).length > 1 ? `<ul class="small mb-2">${data.grupos.map(g =>
-        `<li><strong>${escaparHtml(g.material || 'Material')}</strong>: ${g.num_placas} placa(s), ${g.total_piezas} piezas, ${g.aprovechamiento}% aprovechamiento</li>`).join('')}</ul>` : ''}
-      ${(data.materiales_sin_medida || []).length ? `<div class="alert alert-warning py-2 small">No se calcularon (sin medida de placa configurada): <strong>${data.materiales_sin_medida.map(escaparHtml).join(', ')}</strong>.</div>` : ''}
-      <p class="text-muted small mb-2">Clic en una placa para agrandarla, hacer zoom o descargarla en JPG.</p>
-    `;
-
-    const cont = document.getElementById('planoPlacas');
-    data.placas.forEach((placa, i) => {
-      const col = document.createElement('div');
-      col.className = 'col-md-6 mb-3';
-      col.innerHTML = `
-        <div class="small text-muted mb-1">${placa.material ? `<strong>${escaparHtml(placa.material)}</strong> — ` : ''}Placa ${i + 1} de ${data.num_placas} — ${placa.ancho} × ${placa.largo} mm — ${placa.piezas} piezas, ${placa.aprovechamiento}% aprovechamiento</div>
-        <img class="placa-ampliable" src="data:image/png;base64,${placa.imagen_base64}" style="width:100%;border:1px solid #ddd;display:block;">
-      `;
-      const img = col.querySelector('img');
-      img.dataset.titulo = `${placa.material ? placa.material + ' · ' : ''}Placa ${i + 1} de ${data.num_placas} · ${placa.ancho} × ${placa.largo} mm`;
-      img.dataset.archivo = `solicitud-${id}-placa-${i + 1}${placa.material ? '-' + placa.material : ''}`;
-      cont.appendChild(col);
-    });
-
-    document.getElementById('descargasPlano').style.display = '';
-    document.getElementById('planoGuardadoInfo')?.remove();
+    await navigator.clipboard.writeText(url);
+    mostrarMensaje('ok', 'Enlace del cliente copiado.');
   }catch(err){
-    mostrarMensajePlano('err', err.message || 'No se pudo calcular el plano.');
-  }finally{
-    btn.disabled = false;
-    btn.textContent = 'Calcular plano de corte';
+    mostrarMensaje('ok', 'Enlace del cliente: ' + url);
   }
-}
+});
+
+// ---------------------------------------------------------------- plano
+iniciarPedido({
+  nombreJpg: `solicitud-${ID}`,
+  plano: {{ {'placas': plano_generado.resumen.num_placas, 'alDia': not plano_desactualizado} | tojson if plano_generado else 'null' }},
+  planoGuardado: () => pedirJson(`/dashboard/solicitudes/${ID}/plano`),
+  // Primera vez que se abre el pedido: se calcula solo. El servidor no
+  // reemplaza un plano que ya exista (ver `solo_si_falta`).
+  automatico: {{ 'true' if calcular_automatico else 'false' }},
+  // Los datos del cliente no cambian el diagrama.
+  datosPlano: () => ({...datosDeCorte(), espesor_canto_mm: recolectarDatos().espesor_canto_mm}),
+  textoCalcular: hayPlano => hayCambios() ? 'Guardar y calcular' : hayPlano ? 'Recalcular cortes' : 'Calcular cortes',
+
+  async calcular(automatico){
+    // El plano sale de lo guardado: así siempre coincide con los cortes.
+    const conCambios = !automatico && hayCambios();
+    if (conCambios) await guardar();
+    let data;
+    try{
+      data = await pedirJson(
+        `/dashboard/solicitudes/${ID}/plano${automatico ? '?solo_si_falta=true' : ''}`, {method: 'POST'},
+        'No se pudo calcular el plano');
+    }catch(err){
+      throw conCambios ? new Error('Los cambios se guardaron, pero no se pudo calcular: ' + err.message) : err;
+    }
+    if (conCambios && !hayCambios()){
+      location.reload();  // actualiza también los datos del cliente; se abre en Diagramas
+      return null;
+    }
+    return data;
+  },
+});
 </script>
 {% endblock %}

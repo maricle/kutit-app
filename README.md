@@ -145,9 +145,12 @@ the dashboard pages require this cookie via the `requerir_sesion` dependency.
 | POST | `/solicitudes` | — | Create a new order (attempts an Odoo quotation immediately, best-effort) |
 | GET | `/materiales` | — | List enabled panel materials with price + dimensions, for the public form |
 | GET | `/precios` | — | Current corte/canto unit prices, for the public form's live estimate |
-| GET | `/pedido/{id}` | — | Read-only order status page for the customer |
+| GET | `/pedido/{id}?t={token}` | — | Read-only order page for the customer. Without the per-order `token_publico` it shows the order data but not the cutting plan |
+| GET | `/pedido/{id}/plano?t=` | order token | Cutting plan with sheet images (computed on first visit; never replaces an existing plan) |
+| GET | `/pedido/{id}/plano/pdf?t=` | order token | Customer PDF (sheets, no billing metrics). DXF and labels are internal-only |
 | GET | `/health` | — | Health check |
 | GET | `/dashboard` | cookie | Kanban-style board grouped by state/stage |
+| GET | `/dashboard/historial?pedido=` | session | All orders with search; with `pedido`, only that customer's (matched by phone) |
 | GET | `/dashboard/precios` | cookie | Unified, sortable/filterable price list — services and materials, Odoo and manual (see **Pricing**) |
 | POST | `/dashboard/precios/medidas` | cookie | Save an Odoo-backed item's dimensions/active state/manual price override |
 | DELETE | `/dashboard/precios/medidas/{odoo_id}` | cookie | Clear local overrides for an Odoo-backed item (reverts to live Odoo values) |

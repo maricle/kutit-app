@@ -117,6 +117,10 @@ class Pieza:
     indice_en_grupo: int = 1
     cantidad_en_grupo: int = 1
 
+    #: Contorno real si la pieza no es rectangular (ver formas.py). El
+    #: optimizador la acomoda igual por su rectángulo (largo x ancho).
+    forma: dict | None = None
+
     @property
     def area_corte(self) -> float:
         return self.largo_corte * self.ancho_corte
@@ -208,6 +212,7 @@ class Config:
     numero_orden: str = "-"
     cliente: str = "-"
     fecha: str = "-"
+    tipo_corte: str = ""
 
     @property
     def largo_util(self) -> float:

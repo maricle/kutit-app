@@ -4,12 +4,16 @@
  *   filas copiadas de Excel/Sheets las carga a partir de esa fila. También
  *   se puede pegar texto libre (ej. lo que manda el cliente por WhatsApp:
  *   "2 laterales 700x550") en el cuadro "Pegar listado".
+ * - Si no hay lugar para todas las columnas, los cantos, la rotación y el
+ *   material van en una segunda fila que se abre con el botón de cada pieza.
  * - Material por pieza: "Principal" = el material elegido para la solicitud;
  *   cualquier otro (ej. el fondo de 5.5 mm) se guarda en la pieza.
  */
 (function(){
   'use strict';
 
+  // Ancho (px) que necesita la tabla con todas las columnas a la vista.
+  const ANCHO_COMPLETA = 770;
   const CAMPOS_CANTO = ['canto_1', 'canto_2', 'canto_3', 'canto_4'];
 
   function nuevaLinea(p){
@@ -24,7 +28,58 @@
       material: p.material || null,
       material_id: p.material_id || null,
       material_manual_id: p.material_manual_id || null,
+      // Contorno real si la pieza no es rectangular (DXF). alto/ancho son
+      // entonces el rectángulo que ocupa y no se editan a mano.
+      forma: p.forma || null,
     };
+  }
+
+  // ------------------------------------------------------------ formas
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function metrosForma(f){
+    return (Number(f.metros_exterior) || 0) + (Number(f.metros_calados) || 0);
+  }
+
+  function miniaturaForma(forma, alto, ancho){
+    const W = 56, H = 34;
+    const esc = Math.min(W / (alto || 1), H / (ancho || 1));
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', W); svg.setAttribute('height', H);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const path = document.createElementNS(SVG_NS, 'path');
+    // Y del DXF va hacia arriba; en SVG hacia abajo.
+    path.setAttribute('d', forma.contornos.map(c =>
+      'M' + c.puntos.map(([x, y]) => `${(x * esc).toFixed(1)},${(H - y * esc).toFixed(1)}`).join('L') + 'Z').join(''));
+    path.setAttribute('fill', '#cfe8fc'); path.setAttribute('fill-rule', 'evenodd');
+    path.setAttribute('stroke', '#333'); path.setAttribute('stroke-width', '0.7');
+    svg.appendChild(path);
+    return svg;
+  }
+
+  async function importarDxf(input, tabla, mostrarMensaje){
+    const archivo = input.files[0];
+    if (!archivo) return;
+    const btn = document.getElementById('btnImportarDxf');
+    btn.disabled = true; btn.textContent = 'Leyendo DXF...';
+    mostrarMensaje('', '');
+    const formData = new FormData();
+    formData.append('archivo', archivo);
+    try{
+      const res = await fetch('/dashboard/importar-dxf', {method: 'POST', body: formData});
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'No se pudo leer el DXF');
+      tabla.agregarVarias(data.piezas, {reemplazarVacias: true});
+      let texto = `Se importaron ${data.total_piezas} pieza(s) en ${data.piezas.length} línea(s) desde ${archivo.name}: ` +
+        `${data.metros_total} m de recorrido de la router. Revisá las descripciones y guardá.`;
+      if ((data.advertencias || []).length) texto += ' ⚠ ' + data.advertencias.join(' ⚠ ');
+      mostrarMensaje('ok', texto);
+    }catch(err){
+      mostrarMensaje('err', err.message || 'No se pudo leer el DXF.');
+    }finally{
+      btn.disabled = false; btn.textContent = 'Importar DXF';
+      input.value = '';
+    }
   }
 
   // ------------------------------------------------------------ parseo
@@ -119,6 +174,8 @@
     const tabla = tbody.closest('table');
     const opciones = opts.opciones || [];
     const bloqueada = !!opts.bloqueada;
+    let compacta = false;
+    const abiertas = new WeakSet();  // piezas con sus opciones desplegadas
     const lineas = (opts.lineas || []).map(nuevaLinea);
     const porClave = {};
     opciones.forEach(o => { porClave[claveMaterial(o)] = o; });
@@ -158,6 +215,70 @@
       return sel;
     }
 
+    // Modo compacto: botón con el resumen de las opciones de la pieza y la
+    // fila que despliega. `check` y `selectMaterial` son los mismos
+    // controles que en la tabla completa.
+    function opcionesCompactas(p, i, check){
+      const NOMBRES = {canto_1: 'L1', canto_2: 'L2', canto_3: 'A1', canto_4: 'A2'};
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-outline-secondary btn-sm l-opciones-btn';
+
+      const fila = document.createElement('tr');
+      fila.className = 'l-opciones';
+      fila.dataset.indice = i;
+      const td = document.createElement('td');
+      td.colSpan = 6;
+      const caja = document.createElement('div');
+      caja.className = 'l-opciones-caja';
+      const conEtiqueta = (texto, control, clase) => {
+        const label = document.createElement('label');
+        if (clase) label.className = clase;
+        const span = document.createElement('span');
+        span.textContent = texto;
+        label.append(control, span);
+        caja.appendChild(label);
+      };
+      if (p.forma){
+        const aviso = document.createElement('span');
+        aviso.className = 'text-muted';
+        aviso.textContent = 'Las piezas con forma no llevan canto.';
+        caja.appendChild(aviso);
+      } else {
+        CAMPOS_CANTO.forEach(k => conEtiqueta('Canto ' + NOMBRES[k], check(k)));
+      }
+      conEtiqueta('Se puede rotar', check('rotar'));
+      conEtiqueta('Material', selectMaterial(p), 'col-material l-opciones-material');
+      td.appendChild(caja);
+      fila.appendChild(td);
+
+      const actualizar = () => {
+        const abierta = abiertas.has(p);
+        fila.hidden = !abierta;
+        btn.setAttribute('aria-expanded', String(abierta));
+        btn.textContent = '';
+        const cantos = CAMPOS_CANTO.filter(k => p[k]).map(k => NOMBRES[k]).join(' ');
+        const partes = [cantos || 'Sin canto'];
+        if (!p.rotar) partes.push('no rotar');
+        btn.append(partes.join(' · '));
+        if (p.material){
+          const mat = document.createElement('span');
+          mat.className = 'col-material';
+          mat.textContent = ' · ' + p.material;
+          btn.appendChild(mat);
+        }
+        btn.append(abierta ? ' ▴' : ' ▾');
+      };
+      btn.addEventListener('click', () => {
+        if (abiertas.has(p)) abiertas.delete(p); else abiertas.add(p);
+        actualizar();
+      });
+      // Los controles ya actualizaron la pieza: solo falta el resumen.
+      caja.addEventListener('change', actualizar);
+      actualizar();
+      return {btn, fila};
+    }
+
     function render(){
       tbody.innerHTML = '';
       lineas.forEach((p, i) => {
@@ -176,24 +297,57 @@
         const numero = (campo, ancho) => {
           const inp = document.createElement('input');
           inp.type = 'number'; inp.className = 'form-control form-control-sm'; inp.value = p[campo];
-          inp.style.width = ancho; inp.disabled = bloqueada; inp.dataset.campo = campo;
+          inp.style.width = ancho; inp.disabled = bloqueada || (!!p.forma && (campo === 'alto' || campo === 'ancho'));
+          inp.dataset.campo = campo;
           inp.addEventListener('input', () => { p[campo] = parseInt(inp.value || '0', 10) || 0; });
           return inp;
         };
         const check = (campo) => {
           const inp = document.createElement('input');
-          inp.type = 'checkbox'; inp.checked = !!p[campo]; inp.disabled = bloqueada;
+          inp.type = 'checkbox'; inp.checked = !!p[campo];
+          inp.disabled = bloqueada || (!!p.forma && CAMPOS_CANTO.includes(campo));
           inp.addEventListener('change', () => { p[campo] = inp.checked; });
           return inp;
         };
 
-        celda(texto('descripcion'));
+        const desc = texto('descripcion');
+        if (p.forma){
+          const td = document.createElement('td');
+          td.appendChild(desc);
+          const info = document.createElement('div');
+          info.className = 'forma-info';
+          info.title = `${p.forma.archivo || 'DXF'} — contorno ${p.forma.metros_exterior} m` +
+            (p.forma.calados ? `, ${p.forma.calados} calado(s) ${p.forma.metros_calados} m` : '');
+          info.appendChild(miniaturaForma(p.forma, p.alto, p.ancho));
+          const txt = document.createElement('span');
+          txt.textContent = `${metrosForma(p.forma).toFixed(2)} m c/u` + (p.forma.calados ? ` · ${p.forma.calados} calado(s)` : '');
+          info.appendChild(txt);
+          if (!bloqueada){
+            const quitar = document.createElement('button');
+            quitar.type = 'button'; quitar.className = 'btn btn-link btn-sm forma-quitar';
+            quitar.textContent = 'quitar forma';
+            quitar.title = 'Tratarla como un rectángulo de ' + p.alto + ' x ' + p.ancho;
+            quitar.addEventListener('click', () => { p.forma = null; render(); });
+            info.appendChild(quitar);
+          }
+          td.appendChild(info);
+          tr.appendChild(td);
+        } else {
+          celda(desc);
+        }
         celda(numero('cantidad', '60px'));
         celda(numero('alto', '75px'));
         celda(numero('ancho', '75px'));
-        CAMPOS_CANTO.forEach(k => celda(check(k), 'text-center'));
-        celda(check('rotar'), 'text-center');
-        celda(selectMaterial(p), 'col-material');
+        let filaOpciones = null;
+        if (compacta){
+          const opciones = opcionesCompactas(p, i, check);
+          celda(opciones.btn);
+          filaOpciones = opciones.fila;
+        } else {
+          CAMPOS_CANTO.forEach(k => celda(check(k), 'text-center'));
+          celda(check('rotar'), 'text-center');
+          celda(selectMaterial(p), 'col-material');
+        }
 
         const borrar = document.createElement('button');
         borrar.type = 'button'; borrar.className = 'btn btn-sm btn-link text-danger p-0';
@@ -203,6 +357,7 @@
         celda(borrar, 'text-center align-middle');
 
         tbody.appendChild(tr);
+        if (filaOpciones) tbody.appendChild(filaOpciones);
       });
     }
 
@@ -227,11 +382,29 @@
       if (opts.onPegado) opts.onPegado(piezas.length);
     });
 
+    // Modo compacto según el ancho disponible (no el de la pantalla: depende
+    // también de la barra lateral). Con ancho 0 la solapa está oculta y no se
+    // sabe. El segundo límite evita que alterne sin parar cuando el cambio
+    // hace aparecer o desaparecer la barra de desplazamiento.
+    const caja = tabla.parentElement;
+    function ajustarModo(){
+      const ancho = caja.clientWidth;
+      const nueva = ancho ? ancho < (compacta ? ANCHO_COMPLETA + 40 : ANCHO_COMPLETA) : compacta;
+      if (nueva === compacta) return false;
+      compacta = nueva;
+      tabla.classList.toggle('compacta', compacta);
+      return true;
+    }
+    ajustarModo();
     render();
+    new ResizeObserver(() => { if (ajustarModo()) render(); }).observe(caja);
 
     return {
       agregar(p){ lineas.push(nuevaLinea(p)); render(); },
-      agregarVarias(lista){ lista.forEach(p => lineas.push(nuevaLinea(p))); render(); },
+      agregarVarias(lista, opciones){
+        if (opciones && opciones.reemplazarVacias && lineas.every(l => !l.descripcion && !l.alto && !l.ancho)) lineas.length = 0;
+        lista.forEach(p => lineas.push(nuevaLinea(p))); render();
+      },
       pegarTexto(texto){
         const piezas = parsearListado(texto);
         // Si la tabla sólo tiene filas vacías, se reemplazan.
@@ -246,5 +419,5 @@
     };
   }
 
-  window.PanelLineas = {crear, parsearListado};
+  window.PanelLineas = {crear, parsearListado, importarDxf};
 })();

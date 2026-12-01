@@ -1,0 +1,63 @@
+{% extends "_base_admin.html" %}
+{% block title %}Historial — Kutit{% endblock %}
+{% block page_heading %}Historial de pedidos{% endblock %}
+
+{% block content %}
+<div class="card shadow-sm mb-4">
+  <div class="card-body">
+    {% if cliente %}
+    <p class="mb-3">Pedidos de <strong>{{ cliente.contacto }}</strong> ({{ cliente.telefono }}).
+      <a href="/dashboard/historial">Ver todos los pedidos</a></p>
+    {% endif %}
+    <div class="form-group">
+      <label for="buscar" class="sr-only">Buscar por nombre, teléfono o número de pedido</label>
+      <input type="search" class="form-control" id="buscar" autocomplete="off" placeholder="Buscar por nombre, teléfono o número de pedido">
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover mb-0" id="tablaHistorial">
+        <thead>
+          <tr><th>Pedido</th><th>Fecha</th><th>Cliente</th><th>Teléfono</th><th>Material</th><th>Estado</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for s in solicitudes %}
+          <tr data-texto="{{ s.contacto }} #{{ s.id }}" data-telefono="{{ s.telefono_digitos }}">
+            <td>#{{ s.id }}</td>
+            <td class="text-nowrap">{{ s.creado_en.strftime('%d/%m/%Y') if s.creado_en else '' }}</td>
+            <td><a href="/dashboard/historial?pedido={{ s.id }}" title="Ver solo los pedidos de este cliente">{{ s.contacto }}</a></td>
+            <td class="text-nowrap">{{ s.telefono }}</td>
+            <td>{{ (s.material or '-') if s.con_material else 'Placa del cliente' }}</td>
+            <td>{{ s.estado_label }}{% if s.etapa_label and s.estado == 'confirmada' %} · {{ s.etapa_label }}{% endif %}</td>
+            <td class="text-right"><a class="btn btn-outline-secondary btn-sm" href="/dashboard/solicitudes/{{ s.id }}">Ver</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="text-muted text-center my-3" id="sinResultados" {{ 'hidden' if solicitudes }}>No hay pedidos para mostrar.</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  // Sin acentos ni mayúsculas: "perez" encuentra "Pérez".
+  const normalizar = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const filas = Array.from(document.querySelectorAll('#tablaHistorial tbody tr'))
+    .map(tr => ({tr, texto: normalizar(tr.dataset.texto), telefono: tr.dataset.telefono}));
+
+  document.getElementById('buscar').addEventListener('input', (e) => {
+    const texto = normalizar(e.target.value.trim());
+    // Un teléfono se puede buscar con espacios, guiones, paréntesis o +.
+    const digitos = /^[\d\s()+.\-]+$/.test(texto) ? texto.replace(/\D/g, '') : '';
+    let visibles = 0;
+    filas.forEach(f => {
+      const ok = f.texto.includes(texto) || (digitos !== '' && f.telefono.includes(digitos));
+      f.tr.hidden = !ok;
+      if (ok) visibles++;
+    });
+    document.getElementById('sinResultados').hidden = visibles > 0;
+  });
+})();
+</script>
+{% endblock %}

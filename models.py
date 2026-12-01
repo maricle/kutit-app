@@ -1,7 +1,40 @@
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+import formas
+
+
+class ContornoForma(BaseModel):
+    puntos: list[tuple[float, float]] = Field(min_length=3, max_length=20000)
+    hueco: bool = False
+
+
+class FormaPieza(BaseModel):
+    """Contorno real de una pieza que no es un rectángulo (ver formas.py).
+    Los metros y la superficie se recalculan siempre desde los puntos: no
+    se confía en lo que manda el navegador."""
+
+    origen: str = "dxf"
+    archivo: Optional[str] = None
+    contornos: list[ContornoForma] = Field(min_length=1, max_length=500)
+    metros_exterior: float = 0
+    metros_calados: float = 0
+    calados: int = 0
+    area_m2: float = 0
+
+    @model_validator(mode="after")
+    def recalcular(self):
+        m = formas.metricas([c.model_dump() for c in self.contornos])
+        for campo, valor in m.items():
+            setattr(self, campo, valor)
+        return self
+
+
+class TipoCorte(str, Enum):
+    router = "router"
+    laser = "laser"
 
 
 class FilaCorte(BaseModel):
@@ -20,6 +53,17 @@ class FilaCorte(BaseModel):
     material: Optional[str] = None
     material_id: Optional[int] = None
     material_manual_id: Optional[int] = None
+    # Contorno real si la pieza no es rectangular (importada de un DXF).
+    # alto/ancho son entonces el rectángulo que ocupa en la placa.
+    forma: Optional[FormaPieza] = None
+
+    @model_validator(mode="after")
+    def sin_cantos_si_tiene_forma(self):
+        # L1/L2/A1/A2 son lados de un rectángulo: en una pieza con forma no
+        # tienen sentido (el canto de piezas con forma queda para más adelante).
+        if self.forma is not None:
+            self.canto_1 = self.canto_2 = self.canto_3 = self.canto_4 = False
+        return self
 
 
 class SolicitudCorteIn(BaseModel):
@@ -31,6 +75,7 @@ class SolicitudCorteIn(BaseModel):
     material: Optional[str] = "MDF"
     material_id: Optional[int] = None
     material_manual_id: Optional[int] = None
+    tipo_corte: TipoCorte = TipoCorte.router
     cortes: list[FilaCorte] = Field(default_factory=list)
 
     @field_validator("contacto", "telefono")
@@ -51,7 +96,19 @@ class SolicitudCorteUpdate(BaseModel):
     material_id: Optional[int] = None
     material_manual_id: Optional[int] = None
     espesor_canto_mm: Optional[float] = None
+    tipo_corte: Optional[TipoCorte] = None
     cortes: Optional[list[FilaCorte]] = None
+
+
+class CalculoCortesIn(BaseModel):
+    """Lo necesario para calcular el diagrama sin guardar la solicitud."""
+
+    con_material: bool = True
+    material: Optional[str] = None
+    material_id: Optional[int] = None
+    material_manual_id: Optional[int] = None
+    tipo_corte: TipoCorte
+    cortes: list[FilaCorte]
 
 
 class CancelarIn(BaseModel):
@@ -119,6 +176,8 @@ class EmpresaIn(BaseModel):
 class ConfiguracionMaquinaIn(BaseModel):
     kerf_mm: float
     margen_mm: float = 0
+    laser_kerf_mm: float = Field(default=0.2, ge=0)
+    laser_margen_mm: float = Field(default=0.2, ge=0)
     modo_canto: str = "agregar"
     espesor_canto_default_mm: float = 0.45
     canto_umbral_mm: float = 0

@@ -17,11 +17,18 @@ import io
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
+import formas
+
 from . import colores
 from .modelos import Placa, Resultado
 
 CAPA_PLACA = "PLACA"
 CAPA_PIEZAS = "PIEZAS"
+# Piezas con forma (DXF): el contorno real y sus calados van en capas
+# propias, y el rectángulo que ocupan en PIEZAS_CAJA solo como referencia.
+CAPA_CONTORNO = "CONTORNO"
+CAPA_CALADOS = "CALADOS"
+CAPA_CAJA = "PIEZAS_CAJA"
 CAPA_TEXTO = "TEXTO"
 CAPA_CANTO_045 = "CANTO_045"
 CAPA_CANTO_2 = "CANTO_2"
@@ -49,6 +56,9 @@ def _crear_documento() -> ezdxf.document.Drawing:
     doc.layers.add(CAPA_PLACA, color=7)
     doc.layers.add(CAPA_PIEZAS, color=7)
     doc.layers.add(CAPA_TEXTO, color=7)
+    doc.layers.add(CAPA_CONTORNO, color=7)
+    doc.layers.add(CAPA_CALADOS, color=1)
+    doc.layers.add(CAPA_CAJA, color=8)
     doc.layers.add(CAPA_CANTO_045, dxfattribs={"true_color": _color_truecolor(colores.COLORES_CANTO[0.45])})
     doc.layers.add(CAPA_CANTO_2, dxfattribs={"true_color": _color_truecolor(colores.COLORES_CANTO[2.0])})
     doc.layers.add(CAPA_CANTO_OTRO, dxfattribs={"true_color": _color_truecolor(colores.COLOR_CANTO_OTRO)})
@@ -79,9 +89,15 @@ def _dibujar_placa_dxf(
         x0, y0 = pc.x, pc.y
         x1, y1 = pc.x + pc.ancho_x, pc.y + pc.alto_y
 
-        msp.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=True, dxfattribs={"layer": CAPA_PIEZAS})
-
         p = pc.pieza
+        if p.forma:
+            msp.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=True, dxfattribs={"layer": CAPA_CAJA})
+            for contorno in formas.ubicar(p.forma, x0, y0, pc.rotada):
+                capa = CAPA_CALADOS if contorno["hueco"] else CAPA_CONTORNO
+                msp.add_lwpolyline(contorno["puntos"], close=True, dxfattribs={"layer": capa})
+        else:
+            msp.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=True, dxfattribs={"layer": CAPA_PIEZAS})
+
         clave = colores.clave_grupo(p.nombre_base, p.largo_final, p.ancho_final)
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         alto_texto = max(5.0, min(pc.ancho_x, pc.alto_y) * 0.14)

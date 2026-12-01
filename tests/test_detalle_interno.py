@@ -1,0 +1,295 @@
+"""La página interna del pedido: el plano (gráfico y descargas) siempre está a
+la vista y el selector nunca cambia solo el material del pedido."""
+
+import re
+import sys
+import pathlib
+import unittest
+from unittest import mock
+
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+
+import main
+from test_acceso_cliente import BaseEnMemoria
+
+SIN_ODOO = [{"id": None, "nombre": "MDF"}, {"id": None, "nombre": "Acrilico"}]
+PROPIOS = [{"id": 3, "nombre": "MDF 15"}]
+
+
+class PaginaInterna(unittest.TestCase):
+
+    def setUp(self):
+        self.base = BaseEnMemoria()
+        self.materiales = (SIN_ODOO, PROPIOS)
+
+        async def materiales():
+            return self.materiales
+
+        async def sin_medida(_id):
+            return None
+
+        for nombre in ("obtener_solicitud", "obtener_material_manual", "obtener_configuracion_maquina",
+                       "guardar_plano_generado", "obtener_plano_resumen", "obtener_plano_archivos",
+                       "obtener_plano_imagenes"):
+            self._reemplazar(main.db, nombre, getattr(self.base, nombre))
+        self._reemplazar(main.db, "obtener_medida_material", sin_medida)
+        self._reemplazar(main, "_materiales_para_panel", materiales)
+        self._reemplazar(main, "_empresa_para_pdf", mock.AsyncMock(return_value={}))
+        self.client = TestClient(main.app)
+
+    def _reemplazar(self, objeto, nombre, valor):
+        p = mock.patch.object(objeto, nombre, valor)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def pagina(self):
+        res = self.client.get("/dashboard/solicitudes/7")
+        self.assertEqual(res.status_code, 200)
+        return res.text
+
+    def descargas_visibles(self, html):
+        # Siempre están en la página; sin plano calculado van deshabilitadas.
+        enlaces = re.findall(r'<a class="([^"]*descarga-plano[^"]*)" href="[^"]*/plano/(\w+)"', html)
+        self.assertEqual([tipo for _, tipo in enlaces], ["dxf", "pdf", "etiquetas"])
+        return not any("disabled" in clases.split() for clases, _ in enlaces)
+
+    def avisa_que_es_viejo(self, html):
+        self.assertIn('id="planoDesactualizado"', html)
+        return 'id="planoDesactualizado" hidden' not in html
+
+    def solapa_abierta(self, html):
+        abiertas = re.findall(r'class="nav-link active" id="(\w+)"', html)
+        paneles = re.findall(r'class="tab-pane card-body show active" id="(\w+)"', html)
+        self.assertEqual(len(abiertas), 1)
+        self.assertEqual([p.replace("panel", "solapa") for p in paneles], abiertas)
+        return abiertas[0]
+
+    def calcular(self):
+        self.assertEqual(self.client.post("/dashboard/solicitudes/7/plano").status_code, 200)
+
+    def opcion_elegida(self, html):
+        select = re.search(r'<select[^>]*id="material".*?</select>', html, re.S).group(0)
+        elegidas = re.findall(r"<option([^>]*\bselected\b[^>]*)>([^<]*)", select)
+        self.assertEqual(len(elegidas), 1, elegidas)
+        return elegidas[0]
+
+
+class DetalleInterno(PaginaInterna):
+
+    # ---------------------------------------------------------------- plano
+
+    def test_con_plano_se_ve_el_dxf_y_el_grafico(self):
+        self.calcular()
+        self.assertTrue(self.descargas_visibles(self.pagina()))
+        placas = self.client.get("/dashboard/solicitudes/7/plano").json()["placas"]
+        self.assertTrue(placas and all(p["imagen_base64"] for p in placas))
+
+    def test_si_el_material_pierde_la_medida_el_dxf_sigue_disponible(self):
+        self.calcular()
+        self.base.manual = None
+        html = self.pagina()
+        self.assertTrue(self.descargas_visibles(html))
+        self.assertIn('id="planoNoCalculable"', html)
+        self.assertIn('pedirJson(`/dashboard/solicitudes/${ID}/plano`)', html)
+        self.assertEqual(self.client.get("/dashboard/solicitudes/7/plano/dxf").status_code, 200)
+
+    def test_sin_plano_se_calcula_solo_y_el_csv_ya_se_puede_bajar(self):
+        html = self.pagina()
+        self.assertIn("automatico: true", html)
+        self.assertFalse(self.descargas_visibles(html))
+        self.assertIn('href="/solicitudes/7/csv"', html)
+
+    def test_con_plano_aunque_sea_viejo_no_se_recalcula_solo(self):
+        self.calcular()
+        self.base.solicitud["cortes"][0]["cantidad"] = 5
+        html = self.pagina()
+        self.assertNotIn("automatico: true", html)
+        self.assertTrue(self.avisa_que_es_viejo(html))
+
+    def test_se_abre_en_diagramas_solo_si_el_plano_esta_al_dia(self):
+        self.assertEqual(self.solapa_abierta(self.pagina()), "solapaCortes")  # sin plano
+        self.calcular()
+        html = self.pagina()
+        self.assertEqual(self.solapa_abierta(html), "solapaDiagramas")
+        self.assertFalse(self.avisa_que_es_viejo(html))
+        self.assertRegex(html, r'plano: \{"alDia": true, "placas": \d+\}')
+        self.base.solicitud["cortes"][0]["cantidad"] = 5
+        html = self.pagina()
+        self.assertEqual(self.solapa_abierta(html), "solapaCortes")
+        self.assertIn('"alDia": false', html)
+
+    def test_cancelado_no_se_calcula_solo(self):
+        self.base.solicitud["estado"] = "cancelada"
+        self.assertNotIn("automatico: true", self.pagina())
+
+    def test_calculo_automatico_nunca_reemplaza_un_plano(self):
+        ruta = "/dashboard/solicitudes/7/plano?solo_si_falta=true"
+        primero = self.client.post(ruta).json()
+        self.base.solicitud["cortes"][0]["cantidad"] = 5
+        self.assertEqual(self.client.post(ruta).json()["total_piezas"], primero["total_piezas"])
+        self.assertEqual(self.base.guardados, 1)
+        self.calcular()  # el botón sí recalcula
+        self.assertEqual(self.base.guardados, 2)
+
+    def test_el_historial_no_esta_en_el_pedido(self):
+        html = self.pagina()
+        self.assertNotIn("Pedidos anteriores", html)
+        self.assertIn('href="/dashboard/historial?pedido=7"', html)
+
+    def test_placa_del_cliente_explica_por_que_no_hay_plano(self):
+        self.base.solicitud["con_material"] = 0
+        html = self.pagina()
+        self.assertIn("El cliente trae su placa", html)
+        self.assertRegex(html, r'id="btnCalcular" disabled')
+        res = self.client.post("/dashboard/solicitudes/7/plano")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("trae su placa", res.json()["detail"])
+
+    # ------------------------------------------------------------- material
+
+    def test_material_de_odoo_se_conserva_si_odoo_no_responde(self):
+        self.base.solicitud.update(material="MDF 18 Odoo", material_id=501, material_manual_id=None)
+        atributos, texto = self.opcion_elegida(self.pagina())
+        self.assertIn('data-id="501"', atributos)
+        self.assertIn('value="MDF 18 Odoo"', atributos)
+        self.assertIn("fuera de la lista", texto)
+
+    def test_material_propio_deshabilitado_se_conserva(self):
+        self.materiales = (SIN_ODOO, [])
+        atributos, _ = self.opcion_elegida(self.pagina())
+        self.assertIn('data-manual-id="3"', atributos)
+
+    def test_material_propio_en_la_lista(self):
+        atributos, texto = self.opcion_elegida(self.pagina())
+        self.assertIn('data-manual-id="3"', atributos)
+        self.assertEqual(texto, "MDF 15")
+
+    def test_material_por_nombre_no_se_confunde_con_otro_sin_id(self):
+        self.base.solicitud.update(material="MDF", material_id=None, material_manual_id=None)
+        self.assertEqual(self.opcion_elegida(self.pagina())[1], "MDF")
+
+    def test_material_por_nombre_fuera_de_la_lista(self):
+        self.base.solicitud.update(material="Chapa 20", material_id=None, material_manual_id=None)
+        atributos, _ = self.opcion_elegida(self.pagina())
+        self.assertIn('value="Chapa 20"', atributos)
+        self.assertNotIn("data-", atributos)
+
+
+class TipoDeCorte(PaginaInterna):
+    """Placa de 1220 x 2440 y piezas de 2020 x 400: con el láser (0,2 mm de
+    corte y de margen) entran 3 por placa; con la router de estas pruebas (6 mm y
+    10 de margen), 2."""
+
+    def setUp(self):
+        super().setUp()
+        self.base.manual = {"ancho": 1220, "largo": 2440, "tiene_veta": 0}
+        self.cortes = [{"descripcion": "Pieza", "cantidad": 12, "alto": 2020, "ancho": 400}]
+
+    def calcular_sin_guardar(self, **cambios):
+        return self.client.post("/dashboard/calcular-cortes", json={
+            "material": "MDF 15", "material_manual_id": 3, "tipo_corte": "laser", "cortes": self.cortes, **cambios})
+
+    def piezas_por_placa(self, res):
+        self.assertEqual(res.status_code, 200, res.text)
+        return [p["piezas"] for p in res.json()["placas"]]
+
+    def test_laser_entran_3_por_placa(self):
+        res = self.calcular_sin_guardar()
+        self.assertEqual(self.piezas_por_placa(res), [3, 3, 3, 3])
+        self.assertEqual([res.json()[k] for k in ("tipo_corte_nombre", "corte_mm", "margen_mm")], ["Láser", 0.2, 0.2])
+        self.assertTrue(all(p["imagen_base64"] for p in res.json()["placas"]))
+
+    def test_router_usa_sus_propios_valores(self):
+        self.assertEqual(self.piezas_por_placa(self.calcular_sin_guardar(tipo_corte="router")), [2] * 6)
+
+    def test_calcular_una_solicitud_nueva_no_guarda_ni_pasa_por_odoo(self):
+        with mock.patch.object(main.db, "crear_solicitud") as crear, \
+                mock.patch.object(main.odoo_client, "crear_presupuesto") as odoo:
+            self.assertEqual(self.calcular_sin_guardar().status_code, 200)
+        crear.assert_not_called()
+        odoo.assert_not_called()
+        self.assertEqual(self.base.guardados, 0)
+
+    def test_hay_que_elegir_un_tipo_de_corte_valido(self):
+        for tipo in (None, "", "sierra"):
+            self.assertEqual(self.calcular_sin_guardar(tipo_corte=tipo).status_code, 422)
+
+    def test_sin_medida_dice_que_material_falta(self):
+        self.base.manual = None
+        res = self.calcular_sin_guardar()
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("MDF 15", res.json()["detail"])
+
+    def test_una_pieza_que_no_entra_se_avisa_una_vez_por_fila(self):
+        res = self.calcular_sin_guardar(cortes=[
+            {"descripcion": "Larga", "cantidad": 50, "alto": 9000, "ancho": 400},
+            {"descripcion": "Bien", "cantidad": 5, "alto": 500, "ancho": 400},
+            {"descripcion": "Ancha", "cantidad": 30, "alto": 2000, "ancho": 1500}])
+        self.assertEqual(res.status_code, 400)
+        lineas = [l for l in res.json()["detail"].splitlines() if "Fila" in l]
+        self.assertEqual(len(lineas), 2)
+        self.assertIn("Larga: 9000 x 400", lineas[0])
+        self.assertIn("Ancha: 2000 x 1500", lineas[1])
+
+    def test_cambiar_el_tipo_desactualiza_el_plano(self):
+        self.calcular()
+        self.base.solicitud["tipo_corte"] = "laser"
+        self.assertTrue(self.avisa_que_es_viejo(self.pagina()))
+
+    def test_nueva_solicitud_empieza_sin_material_ni_tipo(self):
+        html = self.client.get("/dashboard/solicitudes/nueva").text
+        self.assertIn("Elegí el material…", self.opcion_elegida(html)[1])
+        self.assertIn('<option value="" selected>Elegí el tipo…</option>', html)
+        self.assertEqual(self.solapa_abierta(html), "solapaCortes")
+        self.assertRegex(html, r'aria-selected="false" disabled>2 Diagramas')
+        self.assertNotIn("descarga-plano", html)
+        self.assertRegex(html, r'id="btnCalcular" disabled')
+
+    def test_el_formulario_publico_no_elige_el_tipo(self):
+        recibido = {}
+
+        async def crear(datos):
+            recibido["tipo"] = datos.tipo_corte
+            return 7
+
+        with mock.patch.object(main, "_crear_solicitud", crear):
+            res = self.client.post("/solicitudes", json={
+                "contacto": "Ana", "telefono": "1", "tipo_corte": "laser", "cortes": self.cortes})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(recibido["tipo"], "router")
+
+
+class Historial(unittest.TestCase):
+
+    def setUp(self):
+        def pedido(id_, contacto, telefono):
+            return {**BaseEnMemoria().solicitud, "id": id_, "contacto": contacto, "telefono": telefono}
+
+        async def listar():
+            return [pedido(3, "Ana Pérez", "379 4-123456"), pedido(2, "Luis", "111"),
+                    pedido(1, "Ana P.", "3794123456")]
+
+        p = mock.patch.object(main.db, "listar_solicitudes", listar)
+        p.start()
+        self.addCleanup(p.stop)
+        self.client = TestClient(main.app)
+
+    def pedidos(self, **params):
+        res = self.client.get("/dashboard/historial", params=params)
+        self.assertEqual(res.status_code, 200)
+        return re.findall(r'href="/dashboard/solicitudes/(\d+)"', res.text)
+
+    def test_muestra_todos(self):
+        self.assertEqual(self.pedidos(), ["3", "2", "1"])
+
+    def test_un_cliente_aunque_el_telefono_este_escrito_distinto(self):
+        self.assertEqual(self.pedidos(pedido=1), ["3", "1"])
+
+    def test_pedido_inexistente(self):
+        self.assertEqual(self.client.get("/dashboard/historial?pedido=99").status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

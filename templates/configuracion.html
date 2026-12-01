@@ -59,15 +59,27 @@
     <form id="formConfiguracion">
       <div class="form-row">
         <div class="form-group col-md-4">
-          <label for="kerfMm">Kerf — espesor de corte (mm)</label>
+          <label for="kerfMm">Router: ancho de corte / kerf (mm)</label>
           <input type="number" step="0.1" min="0" class="form-control" id="kerfMm" value="{{ configuracion.kerf_mm }}">
-          <small class="form-text text-muted">Lo que pierde el material en cada pasada de sierra/fresa.</small>
+          <small class="form-text text-muted">Lo que pierde el material en cada pasada de la fresa.</small>
         </div>
         <div class="form-group col-md-4">
-          <label for="margenMm">Margen / refilado (mm)</label>
+          <label for="margenMm">Router: margen / refilado (mm)</label>
           <input type="number" step="0.1" min="0" class="form-control" id="margenMm" value="{{ configuracion.margen_mm }}">
           <small class="form-text text-muted">Borde perimetral de la placa que no se puede usar.</small>
         </div>
+        <div class="w-100"></div>
+        <div class="form-group col-md-4">
+          <label for="laserKerfMm">Láser: ancho de corte / kerf (mm)</label>
+          <input type="number" step="0.01" min="0" class="form-control" id="laserKerfMm" value="{{ configuracion.laser_kerf_mm }}">
+          <small class="form-text text-muted">También es la separación que queda entre las piezas.</small>
+        </div>
+        <div class="form-group col-md-4">
+          <label for="laserMargenMm">Láser: margen / refilado (mm)</label>
+          <input type="number" step="0.1" min="0" class="form-control" id="laserMargenMm" value="{{ configuracion.laser_margen_mm }}">
+          <small class="form-text text-muted">Borde perimetral de la placa que no se puede usar.</small>
+        </div>
+        <div class="w-100"></div>
         <div class="form-group col-md-4">
           <label for="modoCanto">Modo de canto</label>
           <select class="form-control" id="modoCanto">
@@ -164,6 +176,8 @@ async function guardarConfiguracion(){
   const datos = {
     kerf_mm: Number(document.getElementById('kerfMm').value || 0),
     margen_mm: Number(document.getElementById('margenMm').value || 0),
+    laser_kerf_mm: Number(document.getElementById('laserKerfMm').value || 0),
+    laser_margen_mm: Number(document.getElementById('laserMargenMm').value || 0),
     modo_canto: document.getElementById('modoCanto').value,
     espesor_canto_default_mm: Number(document.getElementById('espesorCantoDefault').value || 0),
     canto_umbral_mm: Number(document.getElementById('cantoUmbral').value || 0),
