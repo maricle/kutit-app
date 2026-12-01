@@ -40,7 +40,7 @@ class BaseEnMemoria:
         return self.manual
 
     async def obtener_configuracion_maquina(self):
-        return {"kerf_mm": 6, "margen_mm": 10, "laser_kerf_mm": 0.2, "laser_margen_mm": 0, "modo_canto": "agregar",
+        return {"kerf_mm": 6, "margen_mm": 10, "laser_kerf_mm": 0.2, "laser_margen_mm": 0.2, "modo_canto": "agregar",
                 "espesor_canto_default_mm": 0.45, "canto_umbral_mm": 0}
 
     async def guardar_plano_generado(self, _id, resumen, dxf_zip, pdf, etiquetas_pdf, imagenes, huella,

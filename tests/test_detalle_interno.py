@@ -155,8 +155,8 @@ class DetalleInterno(PaginaInterna):
 
 
 class TipoDeCorte(PaginaInterna):
-    """Placa de 1220 x 2440 y piezas de 2020 x 400: con el láser (0,2 mm y
-    sin margen) entran 3 por placa; con la router de estas pruebas (6 mm y
+    """Placa de 1220 x 2440 y piezas de 2020 x 400: con el láser (0,2 mm de
+    corte y de margen) entran 3 por placa; con la router de estas pruebas (6 mm y
     10 de margen), 2."""
 
     def setUp(self):
@@ -175,7 +175,7 @@ class TipoDeCorte(PaginaInterna):
     def test_laser_entran_3_por_placa(self):
         res = self.calcular_sin_guardar()
         self.assertEqual(self.piezas_por_placa(res), [3, 3, 3, 3])
-        self.assertEqual((res.json()["tipo_corte_nombre"], res.json()["corte_mm"]), ("Láser", 0.2))
+        self.assertEqual([res.json()[k] for k in ("tipo_corte_nombre", "corte_mm", "margen_mm")], ["Láser", 0.2, 0.2])
         self.assertTrue(all(p["imagen_base64"] for p in res.json()["placas"]))
 
     def test_router_usa_sus_propios_valores(self):

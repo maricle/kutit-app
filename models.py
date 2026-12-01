@@ -177,7 +177,7 @@ class ConfiguracionMaquinaIn(BaseModel):
     kerf_mm: float
     margen_mm: float = 0
     laser_kerf_mm: float = Field(default=0.2, ge=0)
-    laser_margen_mm: float = Field(default=0, ge=0)
+    laser_margen_mm: float = Field(default=0.2, ge=0)
     modo_canto: str = "agregar"
     espesor_canto_default_mm: float = 0.45
     canto_umbral_mm: float = 0

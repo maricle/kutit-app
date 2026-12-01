@@ -149,7 +149,7 @@ async def init_db():
             "ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS tipo_corte TEXT NOT NULL DEFAULT 'router'"
         )
         # kerf_mm y margen_mm (sin prefijo) son los de la router.
-        for columna in ("laser_kerf_mm NUMERIC NOT NULL DEFAULT 0.2", "laser_margen_mm NUMERIC NOT NULL DEFAULT 0"):
+        for columna in ("laser_kerf_mm NUMERIC NOT NULL DEFAULT 0.2", "laser_margen_mm NUMERIC NOT NULL DEFAULT 0.2"):
             await con.execute(f"ALTER TABLE configuracion_maquina ADD COLUMN IF NOT EXISTS {columna}")
         # imagenes: PNG en base64 de cada placa, del mismo cálculo que los
         # archivos. huella: identifica el pedido con el que se calculó.
