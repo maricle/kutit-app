@@ -4,9 +4,11 @@ import hashlib
 import hmac
 import io
 import json
+import re
 import time
 import weakref
 from contextlib import asynccontextmanager
+from datetime import date, timedelta, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, Form, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -400,12 +402,50 @@ async def ver_pedido(request: Request, solicitud_id: int, t: str = ""):
 
 # ---------------------------------------------------------------- dashboard / auth
 
+# Medida de placa dentro del nombre de un material: "1830 X 2750", "1,22 m x 2,44m".
+# También se lleva la "x" que la une al espesor: "1.83 X 2.75 X 18 MM".
+_MEDIDA_PLACA = re.compile(
+    r"(?:(?:(?<=\d)|\b)x\s*)?(?<![\d.,])"
+    r"(?:\d{3,4}\s*(?:mm)?\s*x\s*\d{3,4}(?:\s*mm\b)?|\d[.,]\d\d\s*m?\s*x\s*\d[.,]\d\d(?:\s*m\b)?)"
+    r"(?!\d)(?:\s*x\s*(?=\d))?",
+    re.IGNORECASE,
+)
+_HORA_ARGENTINA = timezone(timedelta(hours=-3))
+
+
+def _titulo_trabajo(solicitud: dict) -> str:
+    """Título de la tarjeta del panel. Las solicitudes no tienen un campo
+    título, así que se arma con el tipo de corte y el material, sin la medida
+    de la placa (el nombre completo del material va aparte en la tarjeta)."""
+    corte = "Corte láser" if solicitud["tipo_corte"] == "laser" else "Corte"
+    if not solicitud["con_material"]:
+        return f"{corte} en placa del cliente"
+    material = solicitud["material"] or ""
+    sin_medida = " ".join(_MEDIDA_PLACA.sub(" ", material).split())
+    return f"{corte} {sin_medida or material}".strip()
+
+
+def _fecha_solicitud(solicitud: dict) -> str:
+    """La fecha cargada en el pedido. Los del formulario público no la traen:
+    se usa el día en que se cargaron, en hora de Argentina."""
+    fecha = solicitud["fecha"]
+    if not fecha:
+        return solicitud["creado_en"].astimezone(_HORA_ARGENTINA).strftime("%d/%m/%Y")
+    try:
+        return date.fromisoformat(fecha).strftime("%d/%m/%Y")
+    except ValueError:  # la columna es texto: si no es una fecha, se muestra como está
+        return fecha
+
+
 @app.get("/dashboard", response_class=HTMLResponse)
 async def dashboard(request: Request):
     if not sesion_activa(request):
         return templates.TemplateResponse(request, "login.html")
 
     solicitudes = await db.listar_solicitudes()
+    for s in solicitudes:
+        s["titulo"] = _titulo_trabajo(s)
+        s["fecha_texto"] = _fecha_solicitud(s)
     grupos = {
         "esperando": [s for s in solicitudes if s["estado"] == "esperando_confirmacion_whatsapp"],
         "por_hacer": [s for s in solicitudes if s["estado"] == "confirmada" and s["etapa_produccion"] == "por_hacer"],

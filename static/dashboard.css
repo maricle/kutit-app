@@ -61,10 +61,94 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
   font-size:20px;
 }
 
-/* ---- kanban ---- */
-.kanban-col-body{ max-height:68vh; overflow-y:auto; }
-.orden-card{ box-shadow:0 .1rem .5rem 0 rgba(58,59,69,.1); }
-.orden-meta{ font-size:.78rem; }
+/* ── Panel de producción ──
+   Todo cuelga de .panel-produccion para no afectar a las otras páginas. */
+#wrapper #content-wrapper:has(.panel-produccion){ background-color:#F4F6F9; }
+.panel-produccion{
+  --panel-amarillo:#FFCC00; --panel-negro:#141414; --panel-fondo:#F4F6F9;
+  --panel-texto:#1E293B; --panel-texto-2:#64748B; --panel-borde:#E2E8F0;
+  --panel-azul:#0891B2; --panel-verde:#16A34A; --panel-rojo:#DC2626;
+  color:var(--panel-texto); padding-bottom:1.5rem;
+}
+/* Color de cada estado: cabecera, línea de abajo y borde de las tarjetas */
+.panel-produccion .estado-esperando{ --estado:#EAB308; --estado-suave:#FEF9E3; }
+.panel-produccion .estado-por_hacer{ --estado:#64748B; --estado-suave:#EEF2F7; }
+.panel-produccion .estado-en_proceso{ --estado:#0891B2; --estado-suave:#E6F6FA; }
+.panel-produccion .estado-terminado{ --estado:#16A34A; --estado-suave:#E8F7EE; }
+.panel-produccion .estado-canceladas{ --estado:#DC2626; --estado-suave:#FDECEC; }
+
+.panel-produccion .kanban-tablero{
+  display:grid; gap:14px; margin-bottom:14px; grid-template-columns:minmax(0,1fr);
+}
+.panel-produccion .kanban-col{
+  display:flex; flex-direction:column; overflow:hidden;
+  background:var(--panel-fondo); border:1px solid var(--panel-borde); border-radius:12px;
+}
+.panel-produccion .kanban-col-header{
+  display:flex; align-items:center; gap:8px; min-height:48px; padding:6px 12px;
+  background:var(--estado-suave); border-bottom:2px solid var(--estado);
+}
+.panel-produccion .kanban-col-header i{ color:var(--estado); }
+.panel-produccion .kanban-col-header h2{ margin:0; font-size:.85rem; font-weight:700; line-height:1.2; color:var(--panel-texto); }
+.panel-produccion .kanban-contador{
+  margin-left:auto; min-width:26px; padding:1px 8px; border-radius:10px;
+  background:var(--panel-negro); color:var(--panel-amarillo);
+  font-size:.75rem; font-weight:600; text-align:center;
+}
+.panel-produccion .kanban-col-body{
+  display:grid; gap:8px; align-content:start; grid-template-columns:minmax(0,1fr);
+  padding:8px; max-height:68vh; overflow-y:auto; scrollbar-width:thin;
+}
+.panel-produccion .estado-canceladas .kanban-col-body{
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr)); max-height:50vh;
+}
+.panel-produccion .kanban-vacio{
+  grid-column:1/-1; padding:18px 10px; text-align:center; font-size:.8rem;
+  color:var(--panel-texto-2); background:#fff; border:1px dashed #CBD5E1; border-radius:8px;
+}
+.panel-produccion .kanban-vacio i{ display:block; margin-bottom:6px; font-size:1.25rem; color:#94A3B8; }
+
+.panel-produccion .orden-card{
+  padding:8px 10px; background:#fff; border:1px solid var(--panel-borde);
+  border-left:4px solid var(--estado); border-radius:8px;
+  box-shadow:0 1px 2px rgba(30,41,59,.06); transition:box-shadow .15s;
+  overflow-wrap:anywhere;
+}
+.panel-produccion .orden-card:hover{ box-shadow:0 4px 12px rgba(30,41,59,.14); }
+.panel-produccion .orden-numero{ font-size:.72rem; font-weight:600; line-height:1.3; color:var(--panel-texto-2); }
+.panel-produccion .orden-titulo{
+  margin:1px 0 4px; font-size:.92rem; font-weight:700; line-height:1.25; color:var(--panel-texto);
+}
+.panel-produccion .orden-meta{
+  display:flex; align-items:baseline; gap:6px; font-size:.78rem; line-height:1.4; color:var(--panel-texto-2);
+}
+.panel-produccion .orden-meta i{ flex:none; width:12px; font-size:.68rem; text-align:center; }
+.panel-produccion .orden-cliente{ margin-right:4px; color:var(--panel-texto); }
+.panel-produccion .orden-pie{
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; margin-top:4px;
+}
+.panel-produccion .orden-acciones{ display:flex; gap:4px; margin-left:auto; }
+.panel-produccion .orden-accion{
+  display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; padding:0;
+  background:#fff; border:1px solid var(--panel-borde); border-radius:8px; color:var(--tono);
+  font-size:.8rem; line-height:1; text-decoration:none; transition:background-color .15s, border-color .15s;
+}
+.panel-produccion .orden-accion:hover{ background:var(--tono-suave); border-color:var(--tono); color:var(--tono); }
+.panel-produccion .orden-accion:focus{ outline:2px solid var(--panel-negro); box-shadow:0 0 0 4px var(--panel-amarillo); }
+.panel-produccion .orden-accion:focus:not(:focus-visible){ outline:0; box-shadow:none; }
+.panel-produccion .orden-accion-verde{ --tono:var(--panel-verde); --tono-suave:#E8F7EE; }
+.panel-produccion .orden-accion-azul{ --tono:var(--panel-azul); --tono-suave:#E6F6FA; }
+.panel-produccion .orden-accion-gris{ --tono:var(--panel-texto-2); --tono-suave:#EEF2F7; }
+.panel-produccion .orden-accion-rojo{ --tono:var(--panel-rojo); --tono-suave:#FDECEC; }
+
+/* Celular: una columna. Tablet: dos. Computadora: las cuatro, al alto de la pantalla. */
+@media (min-width:768px){
+  .panel-produccion .kanban-tablero{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (min-width:1200px){
+  .panel-produccion .kanban-tablero{ grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .panel-produccion .kanban-tablero .kanban-col-body{ max-height:max(320px, calc(100vh - 210px)); }
+}
 
 /* ── Tabla de piezas (static/panel_lineas.js) ── */
 #tablaLineas .l-material{ min-width:150px; }
