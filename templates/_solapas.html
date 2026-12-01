@@ -1,0 +1,27 @@
+{# Solapas "1 Cortes" y "2 Diagramas" (Nueva solicitud y Detalle). Las maneja
+   `iniciarPedido` (static/panel_pedido.js).
+   `sol` es el pedido, o none en Nueva solicitud, donde Diagramas se habilita
+   recién con el primer cálculo. #}
+{% set en_diagramas = solapa_inicial == 'diagramas' %}
+<ul class="nav nav-tabs pedido-solapas" id="solapas" role="tablist">
+  <li class="nav-item" role="presentation">
+    <button type="button" class="nav-link {{ 'active' if not en_diagramas }}" id="solapaCortes" role="tab"
+            data-toggle="tab" data-target="#panelCortes" aria-controls="panelCortes"
+            aria-selected="{{ 'false' if en_diagramas else 'true' }}">1 Cortes <span id="cortesCantidad"></span></button>
+  </li>
+  <li class="nav-item" role="presentation">
+    <button type="button" class="nav-link {{ 'active' if en_diagramas }}" id="solapaDiagramas" role="tab"
+            data-toggle="tab" data-target="#panelDiagramas" aria-controls="panelDiagramas"
+            aria-selected="{{ 'true' if en_diagramas else 'false' }}" {{ 'disabled' if not sol }}>2 Diagramas <span id="diagramasEstado"></span></button>
+  </li>
+</ul>
+
+<div class="tab-content card shadow-sm mb-2 pedido-paneles">
+  <div class="tab-pane card-body {{ 'show active' if not en_diagramas }}" id="panelCortes" role="tabpanel" aria-labelledby="solapaCortes">
+    {% include "_barra_corte.html" %}
+    {% include "_tabla_lineas.html" %}
+  </div>
+  <div class="tab-pane card-body {{ 'show active' if en_diagramas }}" id="panelDiagramas" role="tabpanel" aria-labelledby="solapaDiagramas">
+    {% include "_diagrama.html" %}
+  </div>
+</div>

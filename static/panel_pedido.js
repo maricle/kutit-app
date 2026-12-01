@@ -1,6 +1,6 @@
 /* Lo que comparten "Nueva solicitud" y el detalle de un pedido: material y
- * tipo de corte (templates/_barra_corte.html), carga de piezas, mensajes y
- * diagrama de cortes. Cada página define `tablaLineas` (PanelLineas.crear)
+ * tipo de corte, carga de piezas, mensajes y las solapas Cortes y Diagramas
+ * (templates/_solapas.html). Cada página define `tablaLineas` (PanelLineas.crear)
  * y después llama a `iniciarPedido`.
  */
 
@@ -93,25 +93,120 @@ function faltaParaCalcular(datos){
   return '';
 }
 
-/* `alCambiar(datos)` se llama al inicio y cada vez que cambia algo del
- * formulario o de la tabla. Devuelve el texto del botón Calcular, o
- * {texto, ocupado: true} mientras se está calculando.
- * Devuelve la función para refrescar el botón a mano. */
-function iniciarPedido({alCambiar, alCalcular}){
-  const btn = document.getElementById('btnCalcular');
-  const ayuda = document.getElementById('calcularAyuda');
-  const conMaterial = document.getElementById('conMaterial');
+// ---------------------------------------------------------------- solapas y cálculo
+/* Conecta el formulario con las solapas Cortes y Diagramas.
+ *   nombreJpg       comienzo del nombre de los JPG que se descargan.
+ *   plano           null, o {placas, alDia} del plano ya guardado.
+ *   planoGuardado() trae el plano guardado (solo se usa si hay `plano`).
+ *   datosPlano()    lo que determina el diagrama: si cambia, queda viejo.
+ *   textoCalcular(hayPlano)  texto del botón Calcular.
+ *   calcular(automatico)     hace el cálculo y devuelve el resultado, o lanza
+ *                   un Error. Devuelve null si la página se va a recargar.
+ *   automatico      true = calcular al abrir, sin cambiar de solapa.
+ *   esperarCalculo  true = Diagramas se habilita con el primer cálculo.
+ * Devuelve {irA}. */
+function iniciarPedido(opts){
+  const el = id => document.getElementById(id);
+  const foto = () => JSON.stringify(opts.datosPlano());
+
+  let placas = opts.plano ? opts.plano.placas : null;  // null = no hay plano
+  let fotoPlano = opts.plano && opts.plano.alDia ? foto() : null;  // datos del plano que se ve
+  let ocupado = false;
+  let cargando = !!opts.plano;
+
+  function irA(solapa){
+    $(el(solapa === 'diagramas' ? 'solapaDiagramas' : 'solapaCortes')).tab('show');
+  }
+
+  // La barra de abajo ofrece el paso que corresponde a la solapa.
+  function alCambiarSolapa(){
+    const enDiagramas = el('solapaDiagramas').classList.contains('active');
+    el('btnCalcular').hidden = el('calcularAyuda').hidden = enDiagramas;
+    el('btnVolver').hidden = !enDiagramas;
+    const crear = el('btnCrear');
+    if (crear){
+      crear.classList.toggle('btn-primary', enDiagramas);
+      crear.classList.toggle('btn-outline-primary', !enDiagramas);
+    }
+  }
 
   function refrescar(){
-    document.getElementById('materialField').hidden = !conMaterial.checked;
-    tablaLineas.mostrarMaterial(conMaterial.checked);
     const datos = datosDeCorte();
-    const estado = alCambiar(datos);
-    const ocupado = !!estado.ocupado;
+    el('materialField').hidden = !datos.con_material;
+    tablaLineas.mostrarMaterial(datos.con_material);
+
+    const hayPlano = placas !== null;
+    const viejo = hayPlano && foto() !== fotoPlano;
     const falta = ocupado ? '' : faltaParaCalcular(datos);
-    btn.textContent = ocupado ? estado.texto : estado;
-    btn.disabled = ocupado || !!falta;
-    ayuda.textContent = falta;
+    el('btnCalcular').textContent = ocupado ? 'Calculando...' : opts.textoCalcular(hayPlano) + ' →';
+    el('btnCalcular').disabled = ocupado || !!falta;
+    el('calcularAyuda').textContent = falta;
+
+    el('cortesCantidad').textContent = `(${datos.cortes.reduce((n, c) => n + c.cantidad, 0)})`;
+    el('diagramasEstado').textContent = ocupado ? '(calculando…)'
+      : viejo ? '⚠ Desactualizado'
+      : hayPlano ? `(${placas} ${placas === 1 ? 'placa' : 'placas'})` : '';
+    el('solapaDiagramas').classList.toggle('desactualizada', viejo && !ocupado);
+    el('solapaDiagramas').disabled = !!opts.esperarCalculo && !hayPlano;
+
+    el('planoDesactualizado').hidden = !viejo;
+    el('planoVacio').hidden = (hayPlano && !cargando) || (!ocupado && !!el('planoNoCalculable'));
+    el('planoVacio').textContent = cargando ? 'Cargando el diagrama…'
+      : ocupado ? 'Calculando el diagrama…'
+      : 'Todavía no hay diagrama. Volvé a Cortes y tocá "Calcular cortes".';
+  }
+
+  async function calcular(automatico){
+    if (ocupado) return;
+    const pedida = foto();
+    ocupado = true;
+    refrescar();
+    mostrarMensaje('', '');
+
+    let data;
+    try{
+      data = await opts.calcular(automatico);
+    }catch(err){
+      ocupado = false;
+      refrescar();
+      mostrarMensaje('err', err.message || 'No se pudieron calcular los cortes.');
+      return;
+    }
+    if (!data) return;  // la página se está recargando
+
+    ocupado = cargando = false;
+    placas = data.num_placas;
+    fotoPlano = pedida;
+    mostrarMensajePlano('', '');
+    renderPlano(opts.nombreJpg, data);
+    document.querySelectorAll('.descarga-plano').forEach(a => {
+      a.classList.remove('disabled');
+      a.removeAttribute('aria-disabled');
+      a.removeAttribute('tabindex');
+    });
+    ['planoGuardadoInfo', 'planoNoCalculable'].forEach(id => el(id)?.remove());
+    refrescar();
+
+    if (foto() !== pedida){
+      mostrarMensaje('ok', 'El cálculo terminó, pero hiciste cambios mientras tanto. Volvé a calcular para incluirlos.');
+    } else if (!automatico){
+      irA('diagramas');
+    }
+  }
+
+  // Muestra las placas del último cálculo sin tener que recalcular.
+  async function mostrarGuardado(){
+    try{
+      const data = await opts.planoGuardado();
+      if (!cargando) return;  // mientras tanto se recalculó: manda lo nuevo
+      if (data.placas.length) renderPlano(opts.nombreJpg, data);
+      else mostrarMensajePlano('ok', 'Este plano es anterior a que se guardaran los gráficos. Los archivos se pueden descargar; para ver el gráfico hay que volver a calcularlo.');
+    }catch(err){
+      if (!cargando) return;
+      mostrarMensajePlano('err', 'No se pudo cargar el gráfico guardado. Recargá la página.');
+    }
+    cargando = false;
+    refrescar();
   }
 
   // Agrupa los cambios seguidos (ej. al escribir) en un solo refresco.
@@ -125,62 +220,62 @@ function iniciarPedido({alCambiar, alCalcular}){
   // Agregar, quitar o importar piezas vuelve a dibujar la tabla.
   new MutationObserver(programar).observe(document.querySelector('#tablaLineas tbody'), {childList: true});
 
-  btn.addEventListener('click', alCalcular);
+  el('btnCalcular').addEventListener('click', () => calcular(false));
+  el('btnVolver').addEventListener('click', () => irA('cortes'));
+  $('#solapas button').on('shown.bs.tab', () => {
+    alCambiarSolapa();
+    el('solapas').scrollIntoView({block: 'nearest'});
+  });
+
+  alCambiarSolapa();
   refrescar();
-  return refrescar;
+  if (opts.plano) mostrarGuardado();
+
+  // Recién creado desde Nueva solicitud: se abre en Diagramas. Se quita de la
+  // URL para que al recargar decida el servidor.
+  if (location.hash === '#diagramas'){
+    history.replaceState(null, '', location.pathname + location.search);
+    if (opts.plano || opts.automatico) irA('diagramas');
+  }
+  if (opts.automatico) calcular(true);
+
+  return {irA};
 }
 
 // ---------------------------------------------------------------- diagrama
-let placaVisible = 0;
-
-function mostrarPlaca(i){
-  const placas = document.querySelectorAll('#planoPlacas .placa-diagrama');
-  if (!placas.length) return;
-  placaVisible = Math.max(0, Math.min(i, placas.length - 1));
-  placas.forEach((el, j) => { el.hidden = j !== placaVisible; });
-  document.getElementById('planoNav').hidden = placas.length < 2;
-  document.getElementById('placaActual').textContent = `Placa ${placaVisible + 1} de ${placas.length}`;
-  document.getElementById('placaAnterior').disabled = placaVisible === 0;
-  document.getElementById('placaSiguiente').disabled = placaVisible === placas.length - 1;
-}
-
 // `base`: comienzo del nombre de los JPG que se descargan.
 function renderPlano(base, data){
   const mm = n => Number(n).toLocaleString('es-AR');
   const corte = data.tipo_corte_nombre
     ? `<strong>${escaparHtml(data.tipo_corte_nombre)}</strong>: corte de ${mm(data.corte_mm)} mm, margen de ${mm(data.margen_mm)} mm<br>` : '';
   document.getElementById('planoResumen').innerHTML = `
-    <p class="mb-1 mt-2">${corte}<strong>${data.num_placas}</strong> placa(s) ·
+    ${corte}<strong>${data.num_placas}</strong> placa(s) ·
     <strong>${data.total_piezas}</strong> piezas ·
     aprovechamiento <strong>${data.aprovechamiento}%</strong> ·
-    <strong>${data.metros_recorrido ?? data.metros_corte} m</strong> de corte · ${data.metros_canto} m de canto</p>
-    ${(data.grupos || []).length > 1 ? `<ul class="mb-1 pl-3">${data.grupos.map(g =>
+    <strong>${data.metros_recorrido ?? data.metros_corte} m</strong> de corte · ${data.metros_canto} m de canto
+    ${(data.grupos || []).length > 1 ? `<ul class="mb-0 pl-3">${data.grupos.map(g =>
       `<li><strong>${escaparHtml(g.material || 'Material')}</strong>: ${g.num_placas} placa(s), ${g.total_piezas} piezas, ${g.aprovechamiento}% aprovechamiento</li>`).join('')}</ul>` : ''}
-    ${(data.materiales_sin_medida || []).length ? `<div class="alert alert-warning py-2 mb-1">No se calcularon (sin medida de placa configurada): <strong>${data.materiales_sin_medida.map(escaparHtml).join(', ')}</strong>.</div>` : ''}
-    <p class="text-muted mb-0">Tocá el diagrama para ampliarlo o descargarlo en JPG.</p>
+    ${(data.materiales_sin_medida || []).length ? `<div class="alert alert-warning py-2 mt-1 mb-0">No se calcularon (sin medida de placa configurada): <strong>${data.materiales_sin_medida.map(escaparHtml).join(', ')}</strong>.</div>` : ''}
   `;
 
   const cont = document.getElementById('planoPlacas');
   cont.innerHTML = '';
+  cont.classList.toggle('una-placa', data.placas.length === 1);
   data.placas.forEach((placa, i) => {
     const material = placa.material ? placa.material + ' · ' : '';
-    const titulo = `${material}Placa ${i + 1} de ${data.num_placas} · ${placa.ancho} × ${placa.largo} mm`;
-    const div = document.createElement('div');
-    div.className = 'placa-diagrama';
-    const pie = document.createElement('div');
-    pie.className = 'text-muted mb-1';
-    pie.textContent = `${material}${placa.ancho} × ${placa.largo} mm · ${placa.piezas} piezas · ${placa.aprovechamiento}% aprovechamiento`;
+    const fig = document.createElement('figure');
+    fig.className = 'placa-diagrama';
+    const pie = document.createElement('figcaption');
+    const numero = document.createElement('strong');
+    numero.textContent = `Placa ${i + 1} de ${data.num_placas}`;
+    pie.append(numero, ` · ${material}${placa.ancho} × ${placa.largo} mm · ${placa.piezas} piezas · ${placa.aprovechamiento}%`);
     const img = document.createElement('img');
     img.className = 'placa-ampliable';
     img.src = 'data:image/png;base64,' + placa.imagen_base64;
-    img.alt = titulo;
-    img.dataset.titulo = titulo;
+    img.title = 'Tocá para ampliar o descargar en JPG';
+    img.alt = img.dataset.titulo = `${material}Placa ${i + 1} de ${data.num_placas} · ${placa.ancho} × ${placa.largo} mm`;
     img.dataset.archivo = `${base}-placa-${i + 1}${placa.material ? '-' + placa.material : ''}`;
-    div.append(pie, img);
-    cont.appendChild(div);
+    fig.append(pie, img);
+    cont.appendChild(fig);
   });
-  mostrarPlaca(0);
 }
-
-document.getElementById('placaAnterior').addEventListener('click', () => mostrarPlaca(placaVisible - 1));
-document.getElementById('placaSiguiente').addEventListener('click', () => mostrarPlaca(placaVisible + 1));

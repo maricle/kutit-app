@@ -74,52 +74,84 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
 .forma-info svg{ flex:none; background:#fff; border:1px solid #ddd; border-radius:3px; }
 .forma-info .forma-quitar{ font-size:12px; padding:0; }
 
-/* Modo compacto: opciones de cada pieza en una segunda fila */
-#tablaLineas.compacta th{ font-size:13px; }
-#tablaLineas.compacta th, #tablaLineas.compacta td{ padding:4px; }
-#tablaLineas.compacta .form-control{ padding-left:6px; padding-right:4px; }
-#tablaLineas.compacta input[type=number]{ max-width:62px; }
-#tablaLineas.compacta input[data-campo=cantidad]{ max-width:48px; }
-#tablaLineas.compacta input[data-campo=descripcion]{ min-width:110px; }
+/* Con lugar se ven todas las columnas. Si no entra (modo compacto), las
+   opciones de cada pieza van en una segunda fila. La descripción se queda
+   con el ancho que sobra. */
+#tablaLineas.compacta .solo-completa, #tablaLineas:not(.compacta) .solo-compacta{ display:none; }
+#tablaLineas th{ width:1%; white-space:nowrap; }
+#tablaLineas th:first-child{ width:auto; }
+#tablaLineas th.col-material{ width:22%; }
+#tablaLineas th, #tablaLineas td{ padding:4px; }
+#tablaLineas .form-control{ padding-left:6px; padding-right:4px; }
+#tablaLineas input[data-campo=descripcion]{ min-width:110px; }
+#tablaLineas td > input[type=checkbox]{ margin-top:7px; }
+#tablaLineas.compacta input[type=number]{ max-width:64px; }
+#tablaLineas.compacta input[data-campo=cantidad]{ max-width:50px; }
 #tablaLineas.compacta .forma-info{ flex-wrap:wrap; gap:2px 6px; }
-#tablaLineas .l-opciones-btn{ white-space:normal; text-align:left; font-size:12px; line-height:1.3; }
+#tablaLineas .l-opciones-btn{ white-space:normal; text-align:left; line-height:1.3; }
 #tablaLineas .l-opciones > td{ background:#f8f9fc; }
-.l-opciones-caja{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; font-size:13px; }
+.l-opciones-caja{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; }
 .l-opciones-caja label{ display:inline-flex; align-items:center; gap:5px; margin:0; }
 .l-opciones-caja .l-opciones-material{ flex-direction:row-reverse; }
+.tabla-botones{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin-bottom:8px; }
 
-/* ── Nueva solicitud y detalle: todo más chico, para enfocarse en los cortes ── */
-.panel-compacto{ font-size:13px; }
-.panel-compacto .small{ font-size:12px; }
+/* ── Nueva solicitud y detalle: cuadros chicos, con la letra del menú
+   (.85rem = 13,6 px) ── */
+.panel-compacto,
+.panel-compacto .form-control,
+.panel-compacto label,
+.panel-compacto .btn-sm,
+.panel-compacto .nav-link{ font-size:.85rem; }
+.panel-compacto .small,
+.panel-compacto .badge,
+.panel-compacto .forma-info,
+.panel-compacto .forma-info .forma-quitar{ font-size:.8rem; }
 .panel-compacto .card-body{ padding:8px 12px; }
-.panel-compacto .card-header{ padding:5px 12px; }
-.panel-compacto .card-header h6{ font-size:13px; }
-.panel-compacto .form-control{ height:28px; padding:2px 6px; font-size:13px; }
+.panel-compacto .form-control{ height:28px; padding:2px 6px; }
 .panel-compacto textarea.form-control{ height:auto; }
-.panel-compacto label{ font-size:11.5px; margin-bottom:1px; }
-.panel-compacto .btn-sm{ font-size:12.5px; padding:3px 9px; }
+.panel-compacto label{ margin-bottom:1px; }
+.panel-compacto .btn-sm{ padding:3px 9px; }
 .panel-compacto #tablaLineas{ margin-bottom:0; }
 .panel-compacto #tablaLineas .form-control{ height:26px; }
-.panel-compacto #tablaLineas .l-opciones-btn{ padding:2px 6px; font-size:12px; }
-.panel-compacto #tablaLineas .l-opciones-caja label{ font-size:12.5px; }
+.panel-compacto #tablaLineas .l-opciones-btn{ padding:2px 6px; }
 
 .cliente-campos, .barra-corte{ display:flex; flex-wrap:wrap; align-items:flex-end; gap:6px 10px; }
 .cliente-campos[hidden], .pedido-resumen[hidden]{ display:none; }
 .campo-nombre{ flex:0 1 210px; } .campo-telefono{ flex:0 1 150px; } .campo-email{ flex:0 1 200px; }
-.campo-fecha{ flex:0 1 135px; } .campo-canto{ flex:0 1 130px; }
+.campo-fecha{ flex:0 1 145px; } .campo-canto{ flex:0 1 165px; }
 .barra-corte #material{ width:230px; max-width:100%; }
-.barra-corte #tipoCorte{ width:130px; }
-.barra-corte #calcularAyuda{ align-self:center; }
+.barra-corte #tipoCorte{ width:140px; }
+.barra-corte{ margin-bottom:10px; }
 .barra-corte-check{ margin-left:auto; align-self:center; }
-.panel-compacto .barra-corte-check label{ font-size:12.5px; line-height:1.5rem; }
+.panel-compacto .barra-corte-check label{ line-height:1.5rem; }
 
 /* ── Detalle del pedido ── */
 .pedido-resumen, .pedido-descargas, .pedido-acciones-botones{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
 .pedido-descargas, .pedido-acciones-botones{ gap:8px; }
 .descarga-plano.disabled{ background:#eee; }
+/* Solapas: la activa se une con el panel de abajo */
+/* Un mensaje largo no tiene que tapar los cortes: se desplaza adentro */
+.pedido-acciones #msgBox{ max-height:25vh; overflow-y:auto; white-space:pre-line; }
+.pedido-solapas{ border-bottom:0; }
+.pedido-solapas .nav-link{ background:none; color:#555; padding:6px 16px; font-weight:600; }
+.pedido-solapas .nav-link.active{ background:#fff; color:var(--negro); border-color:#e3e6f0 #e3e6f0 #fff; border-top:3px solid var(--amarillo); }
+.pedido-solapas .nav-link:disabled{ color:#767676; cursor:not-allowed; }
+.pedido-solapas .nav-link span{ font-weight:400; }
+.pedido-solapas .nav-link.desactualizada span{ color:#8a5a00; font-weight:600; }
+.pedido-paneles{ border-top-left-radius:0; }
+.accion-solapa{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-left:auto; }
+
+/* Diagramas: dos placas por fila en la computadora, una en pantallas chicas */
+.diagrama-cabecera{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:8px 16px; margin-bottom:8px; }
+.diagrama-cabecera #planoResumen{ flex:1 1 320px; }
+.placas-diagrama{ display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
+.placa-diagrama{ margin:0; }
+.placa-diagrama figcaption{ margin-bottom:3px; }
 .placa-diagrama img{ display:block; width:100%; border:1px solid #ddd; }
-.diagrama-nav{ display:flex; justify-content:center; align-items:center; gap:14px; margin-top:8px; }
-.placa-diagrama[hidden], .diagrama-nav[hidden]{ display:none; }
+@media (min-width:992px){
+  .placas-diagrama{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .placas-diagrama.una-placa{ grid-template-columns:minmax(0,900px); }
+}
 /* SB Admin 2 le pone overflow-x:hidden a este contenedor, y eso anula
    position:sticky adentro. `clip` recorta igual sin ese efecto, pero hay
    que permitirle achicarse (min-width) o se sale de la pantalla. */
@@ -128,9 +160,6 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
   position:sticky; bottom:0; z-index:10; background:#fff; border-top:1px solid #e3e6f0;
   box-shadow:0 -2px 8px rgba(58,59,69,.08); margin:0 -1.5rem;
   padding:10px 5rem 10px 1.5rem;  /* a la derecha, lugar para el botón "volver arriba" */
-}
-@media (min-width:1200px){
-  .pedido-diagrama{ position:sticky; top:12px; }
 }
 
 /* ── Vista previa de placas: clic para agrandar (ver static/visor_placas.js) ── */

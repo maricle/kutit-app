@@ -732,6 +732,7 @@ async def nueva_solicitud_page(request: Request):
             "materiales_manuales": materiales_manuales,
             "opciones_material": _opciones_material(materiales, materiales_manuales),
             "tipos_corte": TIPOS_CORTE,
+            "solapa_inicial": "cortes",
             "active_nav": "nueva",
         },
     )
@@ -820,6 +821,7 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
     placas_necesarias = sum(p["placas"] for p in placas_por_material) if grupos else None
 
     plano_generado = await db.obtener_plano_resumen(solicitud_id)
+    plano_desactualizado = bool(plano_generado) and plano_generado["huella"] != _huella_plano(solicitud)
 
     return templates.TemplateResponse(
         request,
@@ -842,7 +844,8 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
             "materiales_sin_medida": sin_medida,
             "tiene_medida_material": bool(grupos),
             "plano_generado": plano_generado,
-            "plano_desactualizado": bool(plano_generado) and plano_generado["huella"] != _huella_plano(solicitud),
+            "plano_desactualizado": plano_desactualizado,
+            "solapa_inicial": "diagramas" if plano_generado and not plano_desactualizado else "cortes",
             "calcular_automatico": bool(grupos) and not plano_generado and solicitud["estado"] != "cancelada",
             "url_cliente": _url_cliente(solicitud),
             "estado_label": ESTADOS_LABELS.get(solicitud["estado"], solicitud["estado"]),

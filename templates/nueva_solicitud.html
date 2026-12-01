@@ -4,7 +4,6 @@
 
 {% block content %}
 {% set bloqueada = false %}
-{% set tabla_compacta = true %}
 {% set sol = none %}
 <div class="panel-compacto">
 
@@ -39,35 +38,14 @@
   </div>
 </div>
 
-{# ── 2. Material, tipo de corte y Calcular ── #}
-{% include "_barra_corte.html" %}
-
-{# ── 3. Cortes y diagrama ── #}
-<div class="row">
-  <div class="col-xl-6 mb-2">
-    <div class="card shadow-sm">
-      <div class="card-header"><h6 class="m-0 font-weight-bold">Cortes</h6></div>
-      <div class="card-body">
-        {% include "_tabla_lineas.html" %}
-      </div>
-    </div>
-  </div>
-  <div class="col-xl-6 mb-2">
-    <div class="card shadow-sm pedido-diagrama">
-      <div class="card-header"><h6 class="m-0 font-weight-bold">Diagrama de cortes</h6></div>
-      <div class="card-body">
-        <p class="text-muted mb-0" id="planoVacio">Elegí el material y el tipo de corte, cargá las piezas y tocá <strong>Calcular cortes</strong>. Calcular no crea la solicitud.</p>
-        <div class="alert alert-warning py-2 mb-2" id="planoDesactualizado" hidden>Hubo cambios después de este cálculo. Volvé a calcular para actualizar el diagrama.</div>
-        {% include "_diagrama.html" %}
-      </div>
-    </div>
-  </div>
-</div>
+{# ── 2. Cortes y diagramas ── #}
+{% include "_solapas.html" %}
 
 <div class="pedido-acciones">
   <div id="msgBox" class="d-none" role="status"></div>
   <div class="pedido-acciones-botones">
-    <button type="button" class="btn btn-primary btn-sm" id="btnCrear">Crear solicitud</button>
+    <button type="button" class="btn btn-outline-primary btn-sm" id="btnCrear">Crear solicitud</button>
+    {% include "_acciones_solapa.html" %}
   </div>
 </div>
 </div>
@@ -91,7 +69,6 @@ const tablaLineas = PanelLineas.crear({
   tbody: document.querySelector('#tablaLineas tbody'),
   opciones: {{ opciones_material | tojson }},
   lineas: [{}],
-  compacta: true,
   onPegado: (n) => mostrarMensaje('ok', `Se cargaron ${n} pieza(s) pegadas. Revisalas.`),
 });
 
@@ -135,35 +112,14 @@ campo('formCliente').addEventListener('submit', (e) => {
 });
 
 // ---------------------------------------------------------------- calcular (sin guardar)
-let calculando = false;
-let ultimoCalculo = null;  // datos con los que se hizo el diagrama que se ve
-
-const refrescar = iniciarPedido({
-  alCalcular: calcularCortes,
-  alCambiar(datos){
-    campo('planoDesactualizado').hidden = ultimoCalculo === null || JSON.stringify(datos) === ultimoCalculo;
-    if (calculando) return {texto: 'Calculando...', ocupado: true};
-    return ultimoCalculo === null ? 'Calcular cortes' : 'Recalcular cortes';
-  },
+const pedido = iniciarPedido({
+  nombreJpg: 'nueva-solicitud',
+  plano: null,
+  esperarCalculo: true,
+  datosPlano: datosDeCorte,
+  textoCalcular: hayPlano => hayPlano ? 'Recalcular cortes' : 'Calcular cortes',
+  calcular: () => pedirJson('/dashboard/calcular-cortes', conJson('POST', datosDeCorte()), 'No se pudieron calcular los cortes'),
 });
-
-async function calcularCortes(){
-  const datos = datosDeCorte();
-  calculando = true;
-  refrescar();
-  mostrarMensajePlano('', '');
-  try{
-    const data = await pedirJson('/dashboard/calcular-cortes', conJson('POST', datos), 'No se pudieron calcular los cortes');
-    ultimoCalculo = JSON.stringify(datos);
-    campo('planoVacio').hidden = true;
-    renderPlano('nueva-solicitud', data);
-  }catch(err){
-    mostrarMensajePlano('err', err.message || 'No se pudieron calcular los cortes.');
-  }finally{
-    calculando = false;
-    refrescar();
-  }
-}
 
 // ---------------------------------------------------------------- crear
 campo('btnCrear').addEventListener('click', async () => {
@@ -173,6 +129,7 @@ campo('btnCrear').addEventListener('click', async () => {
     : !datos.tipo_corte ? 'Elegí el tipo de corte.'
     : !datos.cortes.length ? 'Cargá al menos un corte.' : '';
   if (falta){
+    pedido.irA('cortes');
     mostrarMensaje('err', falta);
     return;
   }
@@ -181,7 +138,7 @@ campo('btnCrear').addEventListener('click', async () => {
   btn.textContent = 'Creando...';
   try{
     const data = await pedirJson('/dashboard/solicitudes', conJson('POST', datos), 'Ocurrió un error');
-    location.href = `/dashboard/solicitudes/${data.id}`;
+    location.href = `/dashboard/solicitudes/${data.id}#diagramas`;
   }catch(err){
     mostrarMensaje('err', err.message || 'No se pudo crear la solicitud.');
     btn.disabled = false;

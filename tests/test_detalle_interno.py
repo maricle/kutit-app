@@ -55,6 +55,17 @@ class PaginaInterna(unittest.TestCase):
         self.assertEqual([tipo for _, tipo in enlaces], ["dxf", "pdf", "etiquetas"])
         return not any("disabled" in clases.split() for clases, _ in enlaces)
 
+    def avisa_que_es_viejo(self, html):
+        self.assertIn('id="planoDesactualizado"', html)
+        return 'id="planoDesactualizado" hidden' not in html
+
+    def solapa_abierta(self, html):
+        abiertas = re.findall(r'class="nav-link active" id="(\w+)"', html)
+        paneles = re.findall(r'class="tab-pane card-body show active" id="(\w+)"', html)
+        self.assertEqual(len(abiertas), 1)
+        self.assertEqual([p.replace("panel", "solapa") for p in paneles], abiertas)
+        return abiertas[0]
+
     def calcular(self):
         self.assertEqual(self.client.post("/dashboard/solicitudes/7/plano").status_code, 200)
 
@@ -86,7 +97,7 @@ class DetalleInterno(PaginaInterna):
 
     def test_sin_plano_se_calcula_solo_y_el_csv_ya_se_puede_bajar(self):
         html = self.pagina()
-        self.assertIn("calcularPlano(true);", html)
+        self.assertIn("automatico: true", html)
         self.assertFalse(self.descargas_visibles(html))
         self.assertIn('href="/solicitudes/7/csv"', html)
 
@@ -94,12 +105,24 @@ class DetalleInterno(PaginaInterna):
         self.calcular()
         self.base.solicitud["cortes"][0]["cantidad"] = 5
         html = self.pagina()
-        self.assertNotIn("calcularPlano(true);", html)
-        self.assertIn('id="planoDesactualizado"', html)
+        self.assertNotIn("automatico: true", html)
+        self.assertTrue(self.avisa_que_es_viejo(html))
+
+    def test_se_abre_en_diagramas_solo_si_el_plano_esta_al_dia(self):
+        self.assertEqual(self.solapa_abierta(self.pagina()), "solapaCortes")  # sin plano
+        self.calcular()
+        html = self.pagina()
+        self.assertEqual(self.solapa_abierta(html), "solapaDiagramas")
+        self.assertFalse(self.avisa_que_es_viejo(html))
+        self.assertRegex(html, r'plano: \{"alDia": true, "placas": \d+\}')
+        self.base.solicitud["cortes"][0]["cantidad"] = 5
+        html = self.pagina()
+        self.assertEqual(self.solapa_abierta(html), "solapaCortes")
+        self.assertIn('"alDia": false', html)
 
     def test_cancelado_no_se_calcula_solo(self):
         self.base.solicitud["estado"] = "cancelada"
-        self.assertNotIn("calcularPlano(true);", self.pagina())
+        self.assertNotIn("automatico: true", self.pagina())
 
     def test_calculo_automatico_nunca_reemplaza_un_plano(self):
         ruta = "/dashboard/solicitudes/7/plano?solo_si_falta=true"
@@ -199,15 +222,29 @@ class TipoDeCorte(PaginaInterna):
         self.assertEqual(res.status_code, 400)
         self.assertIn("MDF 15", res.json()["detail"])
 
+    def test_una_pieza_que_no_entra_se_avisa_una_vez_por_fila(self):
+        res = self.calcular_sin_guardar(cortes=[
+            {"descripcion": "Larga", "cantidad": 50, "alto": 9000, "ancho": 400},
+            {"descripcion": "Bien", "cantidad": 5, "alto": 500, "ancho": 400},
+            {"descripcion": "Ancha", "cantidad": 30, "alto": 2000, "ancho": 1500}])
+        self.assertEqual(res.status_code, 400)
+        lineas = [l for l in res.json()["detail"].splitlines() if "Fila" in l]
+        self.assertEqual(len(lineas), 2)
+        self.assertIn("Larga: 9000 x 400", lineas[0])
+        self.assertIn("Ancha: 2000 x 1500", lineas[1])
+
     def test_cambiar_el_tipo_desactualiza_el_plano(self):
         self.calcular()
         self.base.solicitud["tipo_corte"] = "laser"
-        self.assertIn('id="planoDesactualizado"', self.pagina())
+        self.assertTrue(self.avisa_que_es_viejo(self.pagina()))
 
     def test_nueva_solicitud_empieza_sin_material_ni_tipo(self):
         html = self.client.get("/dashboard/solicitudes/nueva").text
         self.assertIn("Elegí el material…", self.opcion_elegida(html)[1])
         self.assertIn('<option value="" selected>Elegí el tipo…</option>', html)
+        self.assertEqual(self.solapa_abierta(html), "solapaCortes")
+        self.assertRegex(html, r'aria-selected="false" disabled>2 Diagramas')
+        self.assertNotIn("descarga-plano", html)
         self.assertRegex(html, r'id="btnCalcular" disabled')
 
     def test_el_formulario_publico_no_elige_el_tipo(self):

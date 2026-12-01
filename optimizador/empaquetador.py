@@ -214,6 +214,7 @@ def validar_config(config: Config) -> None:
 
 def validar_piezas_entran(piezas: Iterable[Pieza], config: Config) -> None:
     problemas: list[str] = []
+    filas_avisadas: set[int] = set()
     L, A = config.largo_util, config.ancho_util
 
     for pieza in piezas:
@@ -225,7 +226,12 @@ def validar_piezas_entran(piezas: Iterable[Pieza], config: Config) -> None:
         if entra_normal or (entra_rotada and rota):
             continue
 
-        detalle = f"  - Fila {pieza.fila_csv} · {pieza.descripcion}: {l:g} x {a:g} mm (corte)"
+        # Todas las unidades de una fila miden lo mismo: se avisa una sola vez.
+        if pieza.fila_csv in filas_avisadas:
+            continue
+        filas_avisadas.add(pieza.fila_csv)
+
+        detalle = f"  - Fila {pieza.fila_csv} · {pieza.nombre_base or pieza.descripcion}: {l:g} x {a:g} mm (corte)"
         if entra_rotada and not rota:
             detalle += " -> entraría rotada, pero la placa tiene dibujo y la pieza no está marcada con rotar=true."
         else:

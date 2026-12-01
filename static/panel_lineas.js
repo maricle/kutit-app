@@ -4,14 +4,16 @@
  *   filas copiadas de Excel/Sheets las carga a partir de esa fila. También
  *   se puede pegar texto libre (ej. lo que manda el cliente por WhatsApp:
  *   "2 laterales 700x550") en el cuadro "Pegar listado".
- * - Con `compacta: true` (Detalle), los cantos, la rotación y el material
- *   van en una segunda fila que se abre con el botón de cada pieza.
+ * - Si no hay lugar para todas las columnas, los cantos, la rotación y el
+ *   material van en una segunda fila que se abre con el botón de cada pieza.
  * - Material por pieza: "Principal" = el material elegido para la solicitud;
  *   cualquier otro (ej. el fondo de 5.5 mm) se guarda en la pieza.
  */
 (function(){
   'use strict';
 
+  // Ancho (px) que necesita la tabla con todas las columnas a la vista.
+  const ANCHO_COMPLETA = 770;
   const CAMPOS_CANTO = ['canto_1', 'canto_2', 'canto_3', 'canto_4'];
 
   function nuevaLinea(p){
@@ -172,8 +174,7 @@
     const tabla = tbody.closest('table');
     const opciones = opts.opciones || [];
     const bloqueada = !!opts.bloqueada;
-    const compacta = !!opts.compacta;
-    if (tabla) tabla.classList.toggle('compacta', compacta);
+    let compacta = false;
     const abiertas = new WeakSet();  // piezas con sus opciones desplegadas
     const lineas = (opts.lineas || []).map(nuevaLinea);
     const porClave = {};
@@ -381,7 +382,22 @@
       if (opts.onPegado) opts.onPegado(piezas.length);
     });
 
+    // Modo compacto según el ancho disponible (no el de la pantalla: depende
+    // también de la barra lateral). Con ancho 0 la solapa está oculta y no se
+    // sabe. El segundo límite evita que alterne sin parar cuando el cambio
+    // hace aparecer o desaparecer la barra de desplazamiento.
+    const caja = tabla.parentElement;
+    function ajustarModo(){
+      const ancho = caja.clientWidth;
+      const nueva = ancho ? ancho < (compacta ? ANCHO_COMPLETA + 40 : ANCHO_COMPLETA) : compacta;
+      if (nueva === compacta) return false;
+      compacta = nueva;
+      tabla.classList.toggle('compacta', compacta);
+      return true;
+    }
+    ajustarModo();
     render();
+    new ResizeObserver(() => { if (ajustarModo()) render(); }).observe(caja);
 
     return {
       agregar(p){ lineas.push(nuevaLinea(p)); render(); },

@@ -4,7 +4,6 @@
 
 {% block content %}
 {% set bloqueada = solicitud.etapa_produccion == 'terminado' %}
-{% set tabla_compacta = true %}
 {% set sol = solicitud %}
 <div class="panel-compacto">
 
@@ -54,73 +53,19 @@
   </div>
 </div>
 
-{# ── 2. Material, tipo de corte y Calcular ── #}
-{% include "_barra_corte.html" %}
-
 {% if bloqueada %}
-<div class="alert alert-warning py-2">Esta solicitud está <strong>terminada</strong> y ya no se puede editar.</div>
+<div class="alert alert-warning py-2 mb-2">Esta solicitud está <strong>terminada</strong> y ya no se puede editar.</div>
 {% endif %}
 
-{# ── Descargas, siempre a la vista. Las del plano se habilitan al calcularlo. ── #}
-<div class="pedido-descargas mb-2">
-  {% macro descarga(tipo, texto) -%}
-  <a class="btn btn-outline-secondary btn-sm descarga-plano {{ 'disabled' if not plano_generado }}" href="/dashboard/solicitudes/{{ solicitud.id }}/plano/{{ tipo }}"
-     {%- if not plano_generado %} aria-disabled="true" tabindex="-1"{% endif %}><i class="fas fa-download fa-sm mr-1"></i>{{ texto }}</a>
-  {%- endmacro %}
-  {{ descarga('dxf', 'DXF') }}
-  <a class="btn btn-outline-secondary btn-sm" href="/solicitudes/{{ solicitud.id }}/csv"><i class="fas fa-download fa-sm mr-1"></i>CSV</a>
-  {{ descarga('pdf', 'PDF') }}
-  {{ descarga('etiquetas', 'Etiquetas') }}
-</div>
-
-{% if plano_desactualizado %}
-<div class="alert alert-warning py-2 small" id="planoDesactualizado">El pedido cambió después de calcular el plano, o el plano es de una versión anterior del sistema. <strong>El diagrama, el DXF, el PDF y las etiquetas son del cálculo anterior</strong>, y el cliente no puede verlos hasta que lo vuelvas a calcular.</div>
-{% endif %}
-
-<div class="row">
-  {# ── Cortes ── #}
-  <div class="col-xl-6 mb-2">
-    <div class="card shadow-sm">
-      <div class="card-header"><h6 class="m-0 font-weight-bold">Cortes</h6></div>
-      <div class="card-body">
-        {% include "_tabla_lineas.html" %}
-      </div>
-    </div>
-  </div>
-
-  {# ── Diagrama ── #}
-  <div class="col-xl-6 mb-2">
-    <div class="card shadow-sm pedido-diagrama">
-      <div class="card-header d-flex align-items-center">
-        <h6 class="m-0 font-weight-bold">Diagrama de cortes</h6>
-        {% if plano_generado %}<span class="small text-muted ml-auto" id="planoGuardadoInfo">Calculado el {{ plano_generado.generado_en.strftime('%d/%m/%Y %H:%M') }}</span>{% endif %}
-      </div>
-      <div class="card-body">
-        {% if not tiene_medida_material %}
-        <div class="alert alert-warning py-2 small" id="planoNoCalculable">
-          <strong>No se puede calcular el plano.</strong>
-          {% if not solicitud.con_material %}
-          El cliente trae su placa y el pedido no tiene guardada la medida.
-          {% elif materiales_sin_medida %}
-          Falta la medida de placa de <strong>{{ materiales_sin_medida | join(', ') }}</strong>. Revisá que el material elegido sea el correcto y cargale ancho y largo en <a href="/dashboard/precios">Precios</a>.
-          {% else %}
-          El pedido no tiene piezas cargadas.
-          {% endif %}
-          {% if plano_generado %}Abajo está el último plano que se calculó.{% endif %}
-        </div>
-        {% endif %}
-        {% include "_diagrama.html" %}
-      </div>
-    </div>
-  </div>
-</div>
+{# ── 2. Cortes y diagramas ── #}
+{% include "_solapas.html" %}
 
 {# ── Acciones: fijas abajo, con los mensajes al lado ── #}
 <div class="pedido-acciones">
   <div id="msgBox" class="d-none" role="status"></div>
   <div class="pedido-acciones-botones">
     {% if not bloqueada %}
-    <button type="button" class="btn btn-primary btn-sm" onclick="guardarCambios()">Guardar cambios</button>
+    <button type="button" class="btn btn-outline-primary btn-sm" onclick="guardarCambios()">Guardar cambios</button>
     {% endif %}
     {% if solicitud.estado == 'esperando_confirmacion_whatsapp' %}
     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="confirmarSolicitud()">Confirmar (llegó el WhatsApp)</button>
@@ -128,9 +73,9 @@
     {% if solicitud.estado != 'cancelada' %}
     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="enviarAOdoo()">{{ 'Reenviar a Odoo' if solicitud.odoo_pedido_id else 'Enviar a Odoo' }}</button>
     {% endif %}
-    <div class="dropup ml-auto">
+    <div class="dropup">
       <button type="button" class="btn btn-outline-secondary btn-sm dropdown-toggle" id="btnMas" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">Más</button>
-      <div class="dropdown-menu dropdown-menu-right" aria-labelledby="btnMas">
+      <div class="dropdown-menu" aria-labelledby="btnMas">
         <a class="dropdown-item" href="{{ url_cliente }}" target="_blank" rel="noopener">Ver como cliente</a>
         <button type="button" class="dropdown-item" id="btnCopiarEnlace">Copiar enlace del cliente</button>
         <a class="dropdown-item" href="/dashboard/historial?pedido={{ solicitud.id }}">Historial de este cliente</a>
@@ -141,6 +86,7 @@
         <button type="button" class="dropdown-item text-danger" onclick="eliminarSolicitud()">Eliminar definitivamente</button>
       </div>
     </div>
+    {% include "_acciones_solapa.html" %}
   </div>
 </div>
 </div>
@@ -159,7 +105,6 @@ const tablaLineas = PanelLineas.crear({
   opciones: {{ opciones_material | tojson }},
   lineas: {{ cortes_json | tojson }},
   bloqueada: {{ 'true' if solicitud.etapa_produccion == 'terminado' else 'false' }},
-  compacta: true,
   onPegado: (n) => mostrarMensaje('ok', `Se cargaron ${n} pieza(s) pegadas. Revisalas.`),
 });
 
@@ -233,76 +178,35 @@ campo('btnCopiarEnlace').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------- plano
-let calculando = false;
-let planoRecalculado = false;
-let hayPlano = {{ 'true' if plano_generado else 'false' }};
+iniciarPedido({
+  nombreJpg: `solicitud-${ID}`,
+  plano: {{ {'placas': plano_generado.resumen.num_placas, 'alDia': not plano_desactualizado} | tojson if plano_generado else 'null' }},
+  planoGuardado: () => pedirJson(`/dashboard/solicitudes/${ID}/plano`),
+  // Primera vez que se abre el pedido: se calcula solo. El servidor no
+  // reemplaza un plano que ya exista (ver `solo_si_falta`).
+  automatico: {{ 'true' if calcular_automatico else 'false' }},
+  // Los datos del cliente no cambian el diagrama.
+  datosPlano: () => ({...datosDeCorte(), espesor_canto_mm: recolectarDatos().espesor_canto_mm}),
+  textoCalcular: hayPlano => hayCambios() ? 'Guardar y calcular' : hayPlano ? 'Recalcular cortes' : 'Calcular cortes',
 
-const refrescar = iniciarPedido({
-  alCalcular: () => calcularPlano(),
-  alCambiar(){
-    if (calculando) return {texto: 'Calculando...', ocupado: true};
-    // El plano sale de lo guardado: así el diagrama siempre coincide con
-    // los cortes que se ven al lado.
-    if (hayCambios()) return 'Guardar y calcular';
-    return hayPlano ? 'Recalcular cortes' : 'Calcular cortes';
+  async calcular(automatico){
+    // El plano sale de lo guardado: así siempre coincide con los cortes.
+    const conCambios = !automatico && hayCambios();
+    if (conCambios) await guardar();
+    let data;
+    try{
+      data = await pedirJson(
+        `/dashboard/solicitudes/${ID}/plano${automatico ? '?solo_si_falta=true' : ''}`, {method: 'POST'},
+        'No se pudo calcular el plano');
+    }catch(err){
+      throw conCambios ? new Error('Los cambios se guardaron, pero no se pudo calcular: ' + err.message) : err;
+    }
+    if (conCambios && !hayCambios()){
+      location.reload();  // actualiza también los datos del cliente; se abre en Diagramas
+      return null;
+    }
+    return data;
   },
 });
-
-{% if plano_generado %}
-// Muestra las placas del último cálculo sin tener que recalcular.
-pedirJson(`/dashboard/solicitudes/${ID}/plano`)
-  .then(data => {
-    if (planoRecalculado) return;  // manda el cálculo nuevo
-    if (data.placas.length) renderPlano(`solicitud-${ID}`, data);
-    else campo('planoResumen').textContent =
-      'Este plano es anterior a que se guardaran los gráficos. Los archivos se pueden descargar; para ver el gráfico hay que volver a calcularlo.';
-  })
-  .catch(() => {
-    if (!planoRecalculado) mostrarMensajePlano('err', 'No se pudo cargar el gráfico guardado. Recargá la página.');
-  });
-{% endif %}
-
-async function calcularPlano(automatico = false){
-  let guardado = false;
-  calculando = true;
-  refrescar();
-  mostrarMensajePlano('', '');
-  try{
-    if (!automatico && hayCambios()){
-      await guardar();
-      guardado = true;
-    }
-    const data = await pedirJson(
-      `/dashboard/solicitudes/${ID}/plano${automatico ? '?solo_si_falta=true' : ''}`, {method: 'POST'},
-      'No se pudo calcular el plano');
-    if (guardado && !hayCambios()){
-      location.reload();  // actualiza también los datos del cliente y los avisos
-      return;
-    }
-    planoRecalculado = true;
-    hayPlano = true;
-    renderPlano(`solicitud-${ID}`, data);
-    document.querySelectorAll('.descarga-plano').forEach(a => {
-      a.classList.remove('disabled');
-      a.removeAttribute('aria-disabled');
-      a.removeAttribute('tabindex');
-    });
-    ['planoGuardadoInfo', 'planoDesactualizado', 'planoNoCalculable'].forEach(id => campo(id)?.remove());
-  }catch(err){
-    const aviso = !guardado ? ''
-      : hayPlano ? 'Los cambios se guardaron, pero el diagrama y los archivos siguen siendo los del cálculo anterior. '
-      : 'Los cambios se guardaron, pero no se pudo calcular. ';
-    mostrarMensajePlano('err', aviso + (err.message || 'No se pudo calcular el plano.'));
-  }finally{
-    calculando = false;
-    refrescar();
-  }
-}
-
-{% if calcular_automatico %}
-// Primera vez que se abre el pedido: se calcula solo. El servidor no
-// reemplaza un plano que ya exista (ver `solo_si_falta`).
-calcularPlano(true);
-{% endif %}
 </script>
 {% endblock %}
