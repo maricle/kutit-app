@@ -152,8 +152,10 @@ function confirmarSolicitud(){
   accion(`/solicitudes/${ID}/confirmar`, {method: 'POST'});
 }
 function cancelarSolicitud(){
-  const motivo = prompt('Motivo de cancelación (opcional):') || null;
-  accion(`/solicitudes/${ID}/cancelar`, conJson('POST', {motivo}));
+  const numero = '#' + String(ID).padStart(6, '0');
+  const motivo = prompt(`¿Cancelar la solicitud ${numero}?\nMotivo de cancelación (opcional):`);
+  if (motivo === null) return;  // se cerró el aviso sin aceptar: no se cancela nada
+  accion(`/solicitudes/${ID}/cancelar`, conJson('POST', {motivo: motivo || null}));
 }
 function eliminarSolicitud(){
   if (confirm('¿Eliminar esta solicitud de forma permanente?')) accion(`/solicitudes/${ID}`, {method: 'DELETE'});
