@@ -5,6 +5,7 @@ import hmac
 import io
 import json
 import re
+import unicodedata
 import time
 import weakref
 from contextlib import asynccontextmanager
@@ -96,8 +97,9 @@ async def obtener_o_404(solicitud_id: int):
 def _grupos_por_material(solicitud: dict) -> list[dict]:
     """Agrupa los cortes de una solicitud por material efectivo: el propio de
     cada pieza si lo tiene (ej. el fondo de 5.5 mm), si no el material
-    principal de la solicitud. Si el cliente trae su propia placa
-    (con_material = false) todo va en un único grupo, sin material.
+    principal de la solicitud. Vale igual si el cliente trae su propia placa
+    (con_material = false): el material elegido dice qué placa es y qué
+    medida tiene; con_material solo decide si se cobra.
 
     Cada grupo: {"material", "material_id", "material_manual_id", "cortes"},
     en el orden en que aparece cada material por primera vez."""
@@ -108,9 +110,7 @@ def _grupos_por_material(solicitud: dict) -> list[dict]:
     }
     grupos: dict[tuple, dict] = {}
     for c in solicitud["cortes"]:
-        propio = solicitud.get("con_material") and (
-            c.get("material_id") or c.get("material_manual_id") or c.get("material")
-        )
+        propio = c.get("material_id") or c.get("material_manual_id") or c.get("material")
         if propio:
             mat = {
                 "material": c.get("material"),
@@ -127,6 +127,37 @@ def _grupos_por_material(solicitud: dict) -> list[dict]:
             clave = ("nombre", mat["material"] or "")
         grupos.setdefault(clave, {**mat, "cortes": []})["cortes"].append(c)
     return list(grupos.values())
+
+
+def _normalizar(texto: str) -> str:
+    return unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().lower()
+
+
+def material_por_defecto(opciones: list[dict]) -> dict | None:
+    """Material que se usa si nadie eligió uno: el primer MDF blanco de la
+    lista (ver _opciones_material); si no hay, el primer MDF; si no, None."""
+    for condicion in (
+        lambda n: "mdf" in n and "blanc" in n,
+        lambda n: "mdf" in n,
+    ):
+        for o in opciones:
+            if condicion(_normalizar(o["nombre"])):
+                return o
+    return None
+
+
+async def _completar_material_por_defecto(datos: SolicitudCorteIn) -> None:
+    """Si el pedido llega sin material (por ejemplo el cliente trae su placa
+    y no dijo cuál), queda MDF blanco: hace falta saber qué placa es para
+    calcular el plano, aunque no se cobre."""
+    elegido_por_nombre = "material" in datos.model_fields_set and datos.material
+    if datos.material_id or datos.material_manual_id or elegido_por_nombre:
+        return
+    defecto = material_por_defecto(_opciones_material(*await _materiales_para_panel()))
+    if defecto:
+        datos.material = defecto["nombre"]
+        datos.material_id = defecto["id"]
+        datos.material_manual_id = defecto["manual_id"]
 
 
 async def _preparar_solicitud_para_odoo(solicitud: dict) -> dict:
@@ -182,6 +213,7 @@ async def _crear_solicitud(datos: SolicitudCorteIn) -> int:
     datos.cortes = [c for c in datos.cortes if not fila_vacia(c)]
     if not datos.cortes:
         raise HTTPException(status_code=400, detail="Agregá al menos un corte")
+    await _completar_material_por_defecto(datos)
 
     solicitud_id = await db.crear_solicitud(datos)
 
@@ -418,10 +450,10 @@ def _titulo_trabajo(solicitud: dict) -> str:
     título, así que se arma con el tipo de corte y el material, sin la medida
     de la placa (el nombre completo del material va aparte en la tarjeta)."""
     corte = "Corte láser" if solicitud["tipo_corte"] == "laser" else "Corte"
-    if not solicitud["con_material"]:
-        return f"{corte} en placa del cliente"
     material = solicitud["material"] or ""
     sin_medida = " ".join(_MEDIDA_PLACA.sub(" ", material).split())
+    if not solicitud["con_material"]:
+        return f"{corte} {sin_medida or material} en placa del cliente".replace("  ", " ")
     return f"{corte} {sin_medida or material}".strip()
 
 
@@ -771,6 +803,7 @@ async def nueva_solicitud_page(request: Request):
             "materiales": materiales,
             "materiales_manuales": materiales_manuales,
             "opciones_material": _opciones_material(materiales, materiales_manuales),
+            "material_defecto": material_por_defecto(_opciones_material(materiales, materiales_manuales)),
             "tipos_corte": TIPOS_CORTE,
             "solapa_inicial": "cortes",
             "active_nav": "nueva",
@@ -805,9 +838,8 @@ async def _grupos_con_medida(solicitud: dict) -> tuple[list[dict], list[str]]:
     """Grupos por material (ver _grupos_por_material) que tienen medida de
     placa configurada en el panel de precios — cada uno con su "medida"
     (ancho, largo, tiene_veta) —, y los nombres de los materiales que no la
-    tienen (y por lo tanto no se pueden calcular)."""
-    if not solicitud.get("con_material"):
-        return [], []
+    tienen (y por lo tanto no se pueden calcular). Incluye los pedidos en
+    que el cliente trae su placa: la medida sale del material elegido."""
     con_medida, sin_medida = [], []
     for grupo in _grupos_por_material(solicitud):
         medida = await _medida_material(grupo["material_id"], grupo["material_manual_id"])
@@ -871,6 +903,7 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
             "materiales": materiales,
             "materiales_manuales": materiales_manuales,
             "opciones_material": _opciones_material(materiales, materiales_manuales),
+            "material_defecto": material_por_defecto(_opciones_material(materiales, materiales_manuales)),
             "tipos_corte": TIPOS_CORTE,
             "cortes_json": [
                 {k: c[k] for k in (
@@ -909,10 +942,9 @@ async def csv_solicitud(solicitud_id: int):
     writer = csv.writer(buffer)
     writer.writerow(["descripcion", "cantidad", "largo", "ancho", "l1", "l2", "a1", "a2", "rotar", "material"])
     for c in solicitud["cortes"]:
-        if solicitud.get("con_material"):
-            material = c.get("material") or solicitud.get("material") or ""
-        else:
-            material = "placa del cliente"
+        material = c.get("material") or solicitud.get("material") or ""
+        if not solicitud.get("con_material"):
+            material = f"{material} (placa del cliente)".strip()
         writer.writerow([
             c["descripcion"], c["cantidad"], c["alto"], c["ancho"],
             str(bool(c["canto_1"])).lower(), str(bool(c["canto_2"])).lower(),
@@ -997,8 +1029,9 @@ async def _calcular_plano(solicitud: dict) -> tuple[list[tuple[str | None, optim
     if not grupos:
         if sin_medida:
             detalle = f"Falta la medida de placa de {', '.join(sin_medida)}. Cargala en Precios para poder calcular."
-        elif not solicitud.get("con_material"):
-            detalle = "El cliente trae su placa: sin su medida no se puede calcular."
+            if not any(g["material"] or g["material_id"] or g["material_manual_id"]
+                       for g in _grupos_por_material(solicitud)):
+                detalle = "Elegí el material (aunque el cliente traiga su placa) para poder calcular."
         else:
             detalle = "Cargá al menos un corte."
         raise HTTPException(status_code=400, detail=detalle)

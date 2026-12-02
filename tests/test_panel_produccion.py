@@ -130,7 +130,9 @@ class PanelDeProduccion(unittest.TestCase):
     def test_titulo_con_laser_y_con_placa_del_cliente(self):
         self.assertEqual(self.titulo(tipo_corte="laser", material="Chapa 20"), "Corte láser Chapa 20")
         self.assertEqual(self.titulo(con_material=0, material=None), "Corte en placa del cliente")
-        self.assertIn("<span>Placa del cliente</span>", self.columnas()["por_hacer"])
+        self.assertEqual(self.titulo(con_material=0, material="MDF Blanco 18 1830 X 2750"),
+                         "Corte MDF Blanco 18 en placa del cliente")
+        self.assertIn("<span>MDF Blanco 18 1830 X 2750 (placa del cliente)</span>", self.columnas()["por_hacer"])
 
     def test_sin_fecha_se_usa_el_dia_de_carga_en_hora_argentina(self):
         # 1 de diciembre a la 01:30 UTC todavía es 30 de noviembre en Argentina.

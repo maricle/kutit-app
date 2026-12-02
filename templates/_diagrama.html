@@ -2,8 +2,8 @@
 {% if sol and not tiene_medida_material %}
 <div class="alert alert-warning py-2 mb-2" id="planoNoCalculable">
   <strong>No se puede calcular el plano.</strong>
-  {% if not sol.con_material %}
-  El cliente trae su placa y el pedido no tiene guardada la medida.
+  {% if not sol.material and not sol.material_id and not sol.material_manual_id %}
+  El pedido no tiene material elegido. Elegí qué placa es (aunque la traiga el cliente) y guardá.
   {% elif materiales_sin_medida %}
   Falta la medida de placa de <strong>{{ materiales_sin_medida | join(', ') }}</strong>. Revisá que el material elegido sea el correcto y cargale ancho y largo en <a href="/dashboard/precios">Precios</a>.
   {% else %}

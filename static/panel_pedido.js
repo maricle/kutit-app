@@ -73,10 +73,12 @@ function datosDeCorte(){
   const select = document.getElementById('material');
   const opcion = select.options[select.selectedIndex];
   const conMaterial = document.getElementById('conMaterial').checked;
-  const id = clave => conMaterial && opcion && opcion.dataset[clave] ? Number(opcion.dataset[clave]) : null;
+  // El material se manda aunque el cliente traiga su placa: dice qué placa
+  // es y su medida. con_material solo decide si se cobra.
+  const id = clave => opcion && opcion.dataset[clave] ? Number(opcion.dataset[clave]) : null;
   return {
     con_material: conMaterial,
-    material: conMaterial ? (select.value || null) : null,
+    material: select.value || null,
     material_id: id('id'),
     material_manual_id: id('manualId'),
     tipo_corte: document.getElementById('tipoCorte').value || null,
@@ -86,7 +88,6 @@ function datosDeCorte(){
 
 // Qué falta para poder calcular ('' = está todo).
 function faltaParaCalcular(datos){
-  if (!datos.con_material) return 'El cliente trae su placa: sin su medida no se puede calcular.';
   if (!datos.material) return 'Elegí el material.';
   if (!datos.tipo_corte) return 'Elegí el tipo de corte.';
   if (!datos.cortes.length) return 'Cargá al menos un corte.';
@@ -132,8 +133,7 @@ function iniciarPedido(opts){
 
   function refrescar(){
     const datos = datosDeCorte();
-    el('materialField').hidden = !datos.con_material;
-    tablaLineas.mostrarMaterial(datos.con_material);
+    el('materialLabel').textContent = datos.con_material ? 'Material' : 'Placa que trae el cliente';
 
     const hayPlano = placas !== null;
     const viejo = hayPlano && foto() !== fotoPlano;
