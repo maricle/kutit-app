@@ -25,7 +25,7 @@
             <td class="text-nowrap">{{ s.creado_en.strftime('%d/%m/%Y') if s.creado_en else '' }}</td>
             <td><a href="/dashboard/historial?pedido={{ s.id }}" title="Ver solo los pedidos de este cliente">{{ s.contacto }}</a></td>
             <td class="text-nowrap">{{ s.telefono }}</td>
-            <td>{{ (s.material or '-') if s.con_material else 'Placa del cliente' }}</td>
+            <td>{{ s.material or '-' }}{{ ' (placa del cliente)' if not s.con_material }}</td>
             <td>{{ s.estado_label }}{% if s.etapa_label and s.estado == 'confirmada' %} · {{ s.etapa_label }}{% endif %}</td>
             <td class="text-right"><a class="btn btn-outline-secondary btn-sm" href="/dashboard/solicitudes/{{ s.id }}">Ver</a></td>
           </tr>

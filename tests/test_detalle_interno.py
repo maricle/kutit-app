@@ -138,14 +138,24 @@ class DetalleInterno(PaginaInterna):
         self.assertNotIn("Pedidos anteriores", html)
         self.assertIn('href="/dashboard/historial?pedido=7"', html)
 
-    def test_placa_del_cliente_explica_por_que_no_hay_plano(self):
+    def test_placa_del_cliente_se_calcula_con_el_material_elegido(self):
+        # El cliente trae su placa, pero igual se eligió cuál es (MDF 15):
+        # su medida alcanza para calcular el plano.
         self.base.solicitud["con_material"] = 0
         html = self.pagina()
-        self.assertIn("El cliente trae su placa", html)
-        self.assertRegex(html, r'id="btnCalcular" disabled')
+        self.assertNotIn('id="planoNoCalculable"', html)
+        self.assertIn("automatico: true", html)
+        self.assertIn("MDF 15", self.opcion_elegida(html)[1])
+        self.calcular()
+
+    def test_placa_del_cliente_sin_material_pide_elegirlo(self):
+        self.base.solicitud.update(con_material=0, material=None, material_manual_id=None)
+        self.materiales = (SIN_ODOO, [])
+        html = self.pagina()
+        self.assertIn("El pedido no tiene material elegido", html)
         res = self.client.post("/dashboard/solicitudes/7/plano")
         self.assertEqual(res.status_code, 400)
-        self.assertIn("trae su placa", res.json()["detail"])
+        self.assertIn("Elegí el material", res.json()["detail"])
 
     # ------------------------------------------------------------- material
 
@@ -238,10 +248,12 @@ class TipoDeCorte(PaginaInterna):
         self.base.solicitud["tipo_corte"] = "laser"
         self.assertTrue(self.avisa_que_es_viejo(self.pagina()))
 
-    def test_nueva_solicitud_empieza_sin_material_ni_tipo(self):
+    def test_nueva_solicitud_empieza_con_mdf_blanco_y_router(self):
+        self.materiales = (SIN_ODOO, PROPIOS + [{"id": 4, "nombre": "MDF Blanco 18 1830 x 2750"}])
         html = self.client.get("/dashboard/solicitudes/nueva").text
-        self.assertIn("Elegí el material…", self.opcion_elegida(html)[1])
-        self.assertIn('<option value="" selected>Elegí el tipo…</option>', html)
+        self.assertEqual(self.opcion_elegida(html)[1], "MDF Blanco 18 1830 x 2750")
+        self.assertRegex(html, r'<option value="router"\s+selected>Router</option>')
+        self.assertNotIn("Elegí el tipo…", html)
         self.assertEqual(self.solapa_abierta(html), "solapaCortes")
         self.assertRegex(html, r'aria-selected="false" disabled>2 Diagramas')
         self.assertNotIn("descarga-plano", html)
@@ -259,6 +271,51 @@ class TipoDeCorte(PaginaInterna):
                 "contacto": "Ana", "telefono": "1", "tipo_corte": "laser", "cortes": self.cortes})
         self.assertEqual(res.status_code, 200)
         self.assertEqual(recibido["tipo"], "router")
+
+    def test_placa_del_cliente_sin_material_queda_en_mdf_blanco(self):
+        self.materiales = (SIN_ODOO, PROPIOS + [{"id": 4, "nombre": "MDF Blanco 18"}])
+        recibido = {}
+
+        async def crear(datos):
+            recibido["datos"] = datos
+            return 7
+
+        with mock.patch.object(main.db, "crear_solicitud", crear), \
+                mock.patch.object(main.odoo_client, "crear_presupuesto", return_value=None):
+            res = self.client.post("/solicitudes", json={
+                "contacto": "Ana", "telefono": "1", "con_material": False, "material": None, "cortes": self.cortes})
+        self.assertEqual(res.status_code, 200, res.text)
+        datos = recibido["datos"]
+        self.assertFalse(datos.con_material)
+        self.assertEqual((datos.material, datos.material_manual_id, datos.tipo_corte),
+                         ("MDF Blanco 18", 4, main.TipoCorte.router))
+
+    def test_material_elegido_no_se_reemplaza(self):
+        recibido = {}
+
+        async def crear(datos):
+            recibido["datos"] = datos
+            return 7
+
+        with mock.patch.object(main.db, "crear_solicitud", crear), \
+                mock.patch.object(main.odoo_client, "crear_presupuesto", return_value=None):
+            self.client.post("/solicitudes", json={
+                "contacto": "Ana", "telefono": "1", "con_material": False,
+                "material": "MDF 15", "material_manual_id": 3, "cortes": self.cortes})
+        self.assertEqual(recibido["datos"].material_manual_id, 3)
+
+
+class MaterialPorDefecto(unittest.TestCase):
+
+    def opcion(self, nombre):
+        return {"nombre": nombre, "id": None, "manual_id": None}
+
+    def test_prefiere_mdf_blanco_y_si_no_cualquier_mdf(self):
+        def elegir(*nombres):
+            return (main.material_por_defecto([self.opcion(n) for n in nombres]) or {}).get("nombre")
+        self.assertEqual(elegir("Acrílico", "MDF Crudo 18", "MDF BLANCO 18 1830 X 2750"), "MDF BLANCO 18 1830 X 2750")
+        self.assertEqual(elegir("Acrílico", "MDF Crudo 18"), "MDF Crudo 18")
+        self.assertIsNone(elegir("Acrílico"))
 
 
 class Historial(unittest.TestCase):

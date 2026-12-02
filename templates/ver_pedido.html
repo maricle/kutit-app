@@ -119,8 +119,8 @@
       <div><dt>Teléfono</dt><dd>{{ solicitud.telefono }}</dd></div>
       {% if solicitud.email %}<div><dt>Email</dt><dd>{{ solicitud.email }}</dd></div>{% endif %}
       {% if solicitud.fecha %}<div><dt>Fecha necesaria</dt><dd>{{ solicitud.fecha }}</dd></div>{% endif %}
-      <div><dt>Placa</dt><dd>{{ solicitud.material if solicitud.con_material else 'la trae el cliente' }}</dd></div>
-      {% set otros = solicitud.cortes | selectattr('material') | map(attribute='material') | unique | list if solicitud.con_material else [] %}
+      <div><dt>Placa</dt><dd>{{ solicitud.material or '-' }}{{ ' (la trae el cliente)' if not solicitud.con_material }}</dd></div>
+      {% set otros = solicitud.cortes | selectattr('material') | map(attribute='material') | unique | list %}
       {% if otros %}<div><dt>Otros materiales</dt><dd>{{ otros | join(', ') }}</dd></div>{% endif %}
     </dl>
   </div>

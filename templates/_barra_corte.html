@@ -1,8 +1,10 @@
 {# Material y tipo de corte, arriba de los cortes (Nueva solicitud y Detalle).
-   `sol` es el pedido, o none en Nueva solicitud. #}
+   `sol` es el pedido, o none en Nueva solicitud. El material se elige siempre,
+   también si el cliente trae su placa: dice qué placa es y qué medida tiene.
+   Sin nada elegido se propone `material_defecto` (MDF blanco) y router. #}
 <div class="barra-corte">
   <div id="materialField">
-    <label for="material">Material</label>
+    <label for="material" id="materialLabel">Material</label>
     {# El material del pedido puede no estar en la lista (Odoo no responde, se
        despublicó o se deshabilitó). Se agrega igual, con sus ids: si no, el
        navegador elige otro y al guardar cambiaría el material solo. Por lo
@@ -11,6 +13,12 @@
     {% set actual_manual = sol.material_manual_id if sol else none %}
     {% set actual_nombre = sol.material if sol else none %}
     {% set sin_ids = not actual_id and not actual_manual %}
+    {% if sin_ids and not actual_nombre and material_defecto %}
+      {% set actual_id = material_defecto.id %}
+      {% set actual_manual = material_defecto.manual_id %}
+      {% set actual_nombre = material_defecto.nombre %}
+      {% set sin_ids = not actual_id and not actual_manual %}
+    {% endif %}
     {% if actual_id %}
       {% set en_lista = actual_id in materiales | map(attribute='id') | list %}
     {% elif actual_manual %}
@@ -45,9 +53,9 @@
   <div>
     <label for="tipoCorte">Tipo de corte</label>
     <select class="form-control" id="tipoCorte" {{ 'disabled' if bloqueada }}>
-      {% if not sol %}<option value="" selected>Elegí el tipo…</option>{% endif %}
+      {% set corte_actual = (sol.tipo_corte if sol else none) or 'router' %}
       {% for valor, nombre in tipos_corte.items() %}
-      <option value="{{ valor }}" {{ 'selected' if sol and sol.tipo_corte == valor }}>{{ nombre }}</option>
+      <option value="{{ valor }}" {{ 'selected' if corte_actual == valor }}>{{ nombre }}</option>
       {% endfor %}
     </select>
   </div>

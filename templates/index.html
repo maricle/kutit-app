@@ -553,20 +553,11 @@
           <div class="material-opcion" id="opcionConMaterial" data-valor="si">Quiero comprar material</div>
           <div class="material-opcion" id="opcionSinMaterial" data-valor="no">Llevo mi propia placa</div>
         </div>
-        <div class="field" id="materialField" hidden>
-          <label for="material">Material principal</label>
+        <div class="field" id="materialField">
+          <label for="material" id="materialLabel">Material principal</label>
           <select id="material"></select>
+          <p class="ayuda" id="materialAyudaPropia" style="margin:8px 0 0;" hidden>Elegí qué placa traés (material y medida) para que podamos calcular los cortes. El material no se cobra.</p>
           <p class="ayuda" style="margin:8px 0 0;">¿Alguna pieza va en otro material (por ejemplo el fondo en 5.5 mm)? En el paso siguiente podés elegir el material de cada pieza.</p>
-        </div>
-        <div class="grid2" id="medidaPropiaField" hidden>
-          <div class="field">
-            <label for="anchoPropio">Ancho de tu placa (mm)</label>
-            <input type="number" id="anchoPropio" min="1" placeholder="Ej: 1830">
-          </div>
-          <div class="field">
-            <label for="largoPropio">Largo de tu placa (mm)</label>
-            <input type="number" id="largoPropio" min="1" placeholder="Ej: 2750">
-          </div>
         </div>
       </div>
 
@@ -750,16 +741,17 @@
   const opcionSinMaterial = document.getElementById('opcionSinMaterial');
   const materialField = document.getElementById('materialField');
   const materialSelect = document.getElementById('material');
-  const medidaPropiaField = document.getElementById('medidaPropiaField');
-  const anchoPropioInput = document.getElementById('anchoPropio');
-  const largoPropioInput = document.getElementById('largoPropio');
+  const materialLabel = document.getElementById('materialLabel');
+  const materialAyudaPropia = document.getElementById('materialAyudaPropia');
 
   function elegirMaterial(valor){
     conMaterial = valor;
     opcionConMaterial.classList.toggle('activa', valor === 'si');
     opcionSinMaterial.classList.toggle('activa', valor === 'no');
-    materialField.hidden = valor !== 'si';
-    medidaPropiaField.hidden = valor !== 'no';
+    // El material se elige siempre: si el cliente trae su placa, dice cuál
+    // es y qué medida tiene (para calcular), pero no se cobra.
+    materialLabel.textContent = valor === 'si' ? 'Material principal' : '¿Qué placa traés?';
+    materialAyudaPropia.hidden = valor !== 'no';
   }
   opcionConMaterial.addEventListener('click', () => elegirMaterial('si'));
   opcionSinMaterial.addEventListener('click', () => elegirMaterial('no'));
@@ -776,6 +768,8 @@
         opt.textContent = m.nombre;
         materialSelect.appendChild(opt);
       });
+      const defecto = materialPorDefecto();
+      if (defecto) materialSelect.value = claveMaterial(defecto);
       if (pasoActual === 2) renderPiezas();
     })
     .catch(() => {});
@@ -785,6 +779,13 @@
     if (m.manual_id != null) return 'm:' + m.manual_id;
     return 'n:' + m.nombre;
   }
+  // Sin elección, MDF blanco (si no hay, el primer MDF). Mismo criterio que
+  // main.material_por_defecto.
+  function materialPorDefecto(){
+    const norm = t => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    return materiales.find(m => norm(m.nombre).includes('mdf') && norm(m.nombre).includes('blanc'))
+      || materiales.find(m => norm(m.nombre).includes('mdf')) || null;
+  }
   function materialPorClave(clave){
     return materiales.find(m => claveMaterial(m) === clave) || null;
   }
@@ -793,7 +794,7 @@
     return (p.materialClave && materialPorClave(p.materialClave)) ? p.materialClave : materialSelect.value;
   }
   function hayVariosMateriales(){
-    return conMaterial === 'si' && materiales.length > 1;
+    return materiales.length > 1;
   }
 
   fetch('/precios')
@@ -808,8 +809,8 @@
       mostrarMensaje('msgPaso1', 'err', 'Completá tu nombre y tu WhatsApp para continuar.');
       return;
     }
-    if (conMaterial === 'no' && (!Number(anchoPropioInput.value) || !Number(largoPropioInput.value))){
-      mostrarMensaje('msgPaso1', 'err', 'Ingresá el ancho y el largo de tu placa para poder calcular la distribución.');
+    if (materiales.length && !materialSelect.value){
+      mostrarMensaje('msgPaso1', 'err', conMaterial === 'no' ? 'Elegí qué placa traés.' : 'Elegí el material.');
       return;
     }
     mostrarMensaje('msgPaso1', '', '');
@@ -1284,13 +1285,9 @@
   }
 
   // Agrupa las piezas por material: el nesting se calcula por separado para
-  // cada uno (nunca se mezclan materiales en una misma placa). Si el cliente
-  // trae su placa, hay un solo grupo.
+  // cada uno (nunca se mezclan materiales en una misma placa). Vale igual si
+  // el cliente trae su placa: la medida sale del material que eligió.
   function gruposPorMaterial(activas){
-    if (conMaterial !== 'si'){
-      return [{clave: 'propia', nombre: 'Tu placa', material: null, cortes: activas,
-               ancho: Number(anchoPropioInput.value), largo: Number(largoPropioInput.value)}];
-    }
     const grupos = new Map();
     activas.forEach(p => {
       const clave = claveEfectiva(p);
@@ -1315,9 +1312,8 @@
 
   async function calcularGrupo(g){
     if (!g.ancho || !g.largo){
-      return {...g, resultado: null, aviso: conMaterial === 'si'
-        ? `Todavía no tenemos cargada la medida de placa de "${g.nombre}", así que no podemos mostrar su distribución. Igual podés continuar y ver el precio.`
-        : 'Ingresá el ancho y el largo de tu placa en el paso 1 para calcular la distribución.'};
+      return {...g, resultado: null,
+        aviso: `Todavía no tenemos cargada la medida de placa de "${g.nombre}", así que no podemos mostrar su distribución. Igual podés continuar y ver el precio.`};
     }
     try{
       const res = await fetch('/distribucion', {
@@ -1364,7 +1360,7 @@
 
     distribuciones.forEach((d, gi) => {
       html += `<div class="material-seccion">`;
-      if (varios || conMaterial === 'si'){
+      if (varios || d.material){
         html += `<div class="material-seccion-titulo">${escaparHtml(d.nombre)}</div>`;
         const piezasGrupo = d.cortes.reduce((a, p) => a + Number(p.cantidad || 0), 0);
         html += `<div class="material-seccion-sub">${plural(piezasGrupo, 'pieza')}${d.resultado ? ` · ${plural(d.resultado.num_placas, 'placa')} · aprovechamiento ${d.resultado.aprovechamiento}%` : ''}</div>`;
@@ -1475,7 +1471,8 @@
       metrosCanto += g.resultado ? g.resultado.metros_canto : metrosCantoLocal(g.cortes);
       if (g.resultado) numPlacas += g.resultado.num_placas; else placasCompletas = false;
 
-      const precio = g.material && g.material.precio != null ? Number(g.material.precio) : null;
+      // Si el cliente trae su placa, el material no se cobra.
+      const precio = conMaterial === 'si' && g.material && g.material.precio != null ? Number(g.material.precio) : null;
       if (precio != null && g.resultado && g.resultado.num_placas > 0){
         const subtotal = precio * g.resultado.num_placas;
         total += subtotal;
@@ -1497,7 +1494,7 @@
       filas.push(['Pegado de canto', subtotalCanto]);
     }
 
-    const nombresMateriales = conMaterial === 'si' ? grupos.map(g => g.nombre).join(' + ') : null;
+    const nombresMateriales = grupos.map(g => g.nombre).join(' + ') + (conMaterial === 'si' ? '' : ' (tu placa)');
     ultimoCalculo = {totalPiezasUnidades, metrosCorte, metrosCanto, numPlacas, nombreMaterial: nombresMateriales, total};
 
     let html = `<div class="resumen-linea">`;
@@ -1532,7 +1529,7 @@
   // ---------------------------------------------------------------- confirmar pedido
   function recolectarDatos(){
     const activas = piezasConContenido();
-    const principal = conMaterial === 'si' ? materialPorClave(materialSelect.value) : null;
+    const principal = materialPorClave(materialSelect.value);
     const datos = {
       contacto: document.getElementById('contacto').value.trim(),
       telefono: document.getElementById('telefono').value.trim(),
@@ -1549,7 +1546,7 @@
         };
         // Material propio sólo si es distinto del principal.
         const clave = claveEfectiva(p);
-        const propio = conMaterial === 'si' && clave !== materialSelect.value ? materialPorClave(clave) : null;
+        const propio = clave !== materialSelect.value ? materialPorClave(clave) : null;
         if (propio){
           c.material = propio.nombre;
           c.material_id = propio.id != null ? Number(propio.id) : null;
@@ -1567,7 +1564,7 @@
     txt += `Nombre: ${datos.contacto}\n`;
     txt += `Teléfono: ${datos.telefono}\n`;
     if (datos.email) txt += `Email: ${datos.email}\n`;
-    txt += datos.con_material ? `Placa: ${datos.material}\n` : `Placa: la trae el cliente\n`;
+    txt += datos.con_material ? `Placa: ${datos.material}\n` : `Placa: ${datos.material || '-'} (la trae el cliente)\n`;
     txt += `\nCortes:\n`;
     datos.cortes.forEach((c, i) => {
       const cantos = nombresCantos(c).join(', ') || '-';
