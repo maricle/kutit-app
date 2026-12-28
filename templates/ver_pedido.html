@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_cuenta.html" import enlace_cuenta %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -30,6 +30,19 @@
     color:var(--blanco);opacity:.8;font-size:12.5px;text-decoration:none;
   }
   .volver-clever:hover{opacity:1;text-decoration:underline;}
+  .cuenta-enlace{position:absolute;top:14px;right:16px;}
+  .cuenta-enlace a{color:var(--amarillo);font-size:12.5px;font-weight:700;text-decoration:none;font-family:"Open Sans",sans-serif;}
+  .cuenta-enlace a:hover{text-decoration:underline;}
+  @media (max-width:520px){.topbar{padding-top:42px;}}
+  .cuenta-caja{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:13px;}
+  .cuenta-caja form{margin:0;}
+  .cuenta-caja button{
+    padding:9px 14px;border:0;border-radius:var(--radius);background:var(--amarillo);color:var(--negro);
+    font-weight:700;font-size:13px;font-family:Montserrat,sans-serif;cursor:pointer;
+  }
+  .cuenta-caja button:hover{background:#e6bd00;}
+  .cuenta-caja a{color:var(--negro);font-weight:600;}
+  .aviso-cuenta{background:#e8f5ec;border:1px solid #b5dcc1;color:#1d7a3a;border-radius:var(--radius);padding:10px 12px;margin-bottom:16px;font-size:13px;}
   .topbar h1{margin:0;font-size:24px;font-weight:800;color:var(--amarillo);}
   .topbar p{margin:6px 0 0;color:var(--blanco);font-size:13px;}
   .wrap{max-width:720px;margin:0 auto;padding:14px 16px 60px;}
@@ -103,6 +116,7 @@
 
 <div class="topbar">
   <a href="{{ clever_site_url }}" class="volver-clever">← Volver a Clever CNC</a>
+  {{ enlace_cuenta(cliente, url_privada or '') }}
   <h1>Clever CNC</h1>
   <p>Tu pedido #{{ solicitud.id }}</p>
 </div>
@@ -111,6 +125,21 @@
   <div class="estado-badge">
     Estado: {{ estado_label }}{% if etapa_label %} — {{ etapa_label }}{% endif %}
   </div>
+
+  {% if aviso_cuenta %}<div class="aviso-cuenta" role="status">{{ aviso_cuenta }}</div>{% endif %}
+  {% if puede_guardar %}
+  <div class="card cuenta-caja">
+    {% if cliente %}
+    <span>¿Querés tener este pedido en <strong>Mis pedidos</strong>?</span>
+    <form method="post" action="/pedido/{{ solicitud.id }}/guardar">
+      <input type="hidden" name="t" value="{{ token }}">
+      <button type="submit">Guardar en mi cuenta</button>
+    </form>
+    {% else %}
+    <span>¿Tenés cuenta? <a href="/ingresar?siguiente={{ url_privada | urlencode }}">Ingresá</a> para guardar este pedido en Mis pedidos.</span>
+    {% endif %}
+  </div>
+  {% endif %}
 
   <div class="card">
     <div class="section-titulo"><span class="section-num">1</span> Datos y material</div>
@@ -185,7 +214,7 @@
     <div class="nota">El precio final se coordina por WhatsApp — el estimado mostrado al cargar el pedido era orientativo.</div>
   </div>
 
-  <div class="foot">Clever CNC — info@clevercnc.com.ar — (379) 409-9636</div>
+  <div class="foot">Clever CNC — info@clevercnc.com.ar — (379) 409-9636{% if cuentas_activas() %} · <a href="/privacidad" style="color:inherit">Privacidad</a>{% endif %}</div>
 </div>
 
 {% if token %}

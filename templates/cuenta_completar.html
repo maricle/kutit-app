@@ -1,0 +1,25 @@
+{% extends "_base_publico.html" %}
+{% from "_cuenta.html" import avisos %}
+{% block title %}Tu WhatsApp — Clever CNC{% endblock %}
+{% block subtitulo %}Un último paso{% endblock %}
+{% block ancho %}wrap-angosto{% endblock %}
+
+{% block content %}
+<div class="card">
+  <h2 class="section-titulo">Tu WhatsApp</h2>
+  {{ avisos(None, error) }}
+  <p class="ayuda" style="margin:0 0 14px">Lo usamos para coordinar tus pedidos. Solo te lo pedimos una vez.</p>
+  <form method="post" action="/mi-cuenta/completar">
+    <input type="hidden" name="siguiente" value="{{ siguiente }}">
+    <div class="campo">
+      <label for="nombre">Nombre y apellido</label>
+      <input type="text" id="nombre" name="nombre" value="{{ nombre or '' }}" required autocomplete="name" maxlength="100">
+    </div>
+    <div class="campo">
+      <label for="telefono">WhatsApp</label>
+      <input type="tel" id="telefono" name="telefono" value="{{ telefono or '' }}" required autocomplete="tel" maxlength="30" placeholder="379..." autofocus>
+    </div>
+    <button type="submit" class="btn-principal">Continuar</button>
+  </form>
+</div>
+{% endblock %}

@@ -130,12 +130,32 @@ has nowhere to plug into that calculation.
 
 ## Auth
 
-There's no user database — a single shared **API key** (`DASHBOARD_API_KEY`)
-logs into the dashboard (`POST /dashboard/login`). On success the server issues
-a signed session cookie (`kutit_session`): `timestamp.HMAC-SHA256(timestamp)`,
-keyed by `SESSION_SECRET`, valid for 7 days, verified with a constant-time
-comparison. All `/solicitudes/*` API routes (except creating a new order) and
-the dashboard pages require this cookie via the `requerir_sesion` dependency.
+**Staff** log into the dashboard with a single shared **API key**
+(`DASHBOARD_API_KEY`, `POST /dashboard/login`). On success the server issues a
+signed session cookie (`kutit_session`): `timestamp.HMAC-SHA256(...)`, keyed by
+`SESSION_SECRET` and bound to the current API key (changing the key logs every
+staff session out), valid for 7 days. All `/solicitudes/*` API routes (except
+creating a new order) and the dashboard pages require this cookie via the
+`requerir_sesion` dependency. Google sign-in is **customers only**.
+
+**Customer accounts** (`cuentas.py`, table `clientes`): customers register with
+email + password (stored as scrypt hashes) or with Google (OpenID Connect,
+authorization-code flow, no extra libraries). Logged-in customers get their
+details prefilled on the form and a "Mis pedidos" page (`/mi-cuenta`); new
+orders are linked through `solicitudes.cliente_id`. Older orders are never
+linked by phone: a customer adds one with **Guardar en mi cuenta** on the
+order's private link. Forgotten passwords: staff create a one-time, 24-hour
+link from `/dashboard/clientes` and send it over WhatsApp (only its SHA-256 is
+stored). Signing in with Google onto an existing, never-verified password
+account voids that password and its sessions.
+
+Everything above activates together, only when `GOOGLE_CLIENT_ID`,
+`GOOGLE_CLIENT_SECRET`, a `SESSION_SECRET` of 32+ characters and
+`DASHBOARD_API_KEY` are all set (`config.faltantes_cuentas()`). Until then the
+account pages return 404 and the dashboard stays open, as before — so there are
+never customer accounts with an open dashboard. `/dashboard/clientes` lists
+what's missing and the redirect URI to register in Google
+(`<base>/auth/google/callback`).
 
 ## Endpoints
 
@@ -212,7 +232,9 @@ actually need) and its price, falling back to treating the id as already a
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection string (`postgresql://user:pass@host:port/db`) |
 | `DASHBOARD_API_KEY` | Shared secret to log into `/dashboard` |
-| `SESSION_SECRET` | HMAC key for session cookies (falls back to `DASHBOARD_API_KEY`, then a dev default — always set explicitly in production) |
+| `SESSION_SECRET` | HMAC key for session cookies (falls back to `DASHBOARD_API_KEY`, then a dev default — always set explicitly in production; 32+ characters to enable accounts) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth "Web application" client for customer sign-in |
+| `PUBLIC_BASE_URL` | Optional public base URL (e.g. `https://kutit-app-production.up.railway.app`); otherwise taken from the request |
 | `HONEYPOT_FIELD_NAME` | Hidden form field name used to silently drop bot submissions |
 | `ALLOWED_ORIGIN` | CORS allow-origin for the public form |
 | `WHATSAPP_NUMBER` | Number shown to customers for order confirmation |

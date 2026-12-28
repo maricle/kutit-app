@@ -1,0 +1,130 @@
+/* Páginas públicas de la cuenta del cliente (ingresar, registrarse, mis pedidos,
+   privacidad). Mismos colores y letras que el formulario y la página del pedido. */
+:root{
+  --amarillo:#FBCB00;
+  --negro:#111111;
+  --texto:#212529;
+  --blanco:#ffffff;
+  --gris:#f5f5f5;
+  --gris-borde:rgba(33,37,41,.15);
+  --rojo:#c0261f;
+  --verde:#1d7a3a;
+  --radius:6.4px;
+}
+*{box-sizing:border-box;}
+body{margin:0;font-family:"Open Sans",sans-serif;background:var(--gris);color:var(--texto);font-size:14px;}
+h1,h2,.section-titulo,.btn-principal,.btn-google,label{font-family:Montserrat,sans-serif;}
+a{color:var(--negro);}
+button,input{font-family:inherit;}
+
+.topbar{
+  background:var(--negro);
+  padding:20px 20px 34px;
+  text-align:center;
+  position:relative;
+  clip-path:polygon(0 0,100% 0,100% 88%,0 100%);
+}
+.volver-clever{
+  position:absolute;top:14px;left:16px;
+  color:var(--blanco);opacity:.8;font-size:12.5px;text-decoration:none;
+}
+.volver-clever:hover{opacity:1;text-decoration:underline;}
+.cuenta-enlace{position:absolute;top:14px;right:16px;}
+.cuenta-enlace a{color:var(--amarillo);font-size:12.5px;font-weight:700;text-decoration:none;}
+.cuenta-enlace a:hover{text-decoration:underline;}
+.topbar h1{margin:0;font-size:24px;font-weight:800;color:var(--amarillo);}
+@media (max-width:520px){.topbar{padding-top:42px;}}
+.topbar p{margin:6px 0 0;color:var(--blanco);font-size:13px;}
+
+.wrap{max-width:720px;margin:0 auto;padding:14px 16px 60px;}
+.wrap-angosto{max-width:440px;}
+.card{
+  background:var(--blanco);
+  border:1px solid var(--gris-borde);
+  border-radius:var(--radius);
+  padding:20px;
+  margin-bottom:16px;
+}
+.section-titulo{
+  display:flex;align-items:center;gap:8px;
+  font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;
+  color:var(--negro);margin:0 0 14px;padding-bottom:10px;
+  border-bottom:2px solid var(--amarillo);
+}
+
+/* ---------- formularios ---------- */
+.campo{margin-bottom:12px;}
+.campo label{display:block;font-size:12px;font-weight:700;margin-bottom:4px;}
+.campo input{
+  width:100%;padding:9px 10px;font-size:14px;
+  border:1px solid var(--gris-borde);border-radius:var(--radius);background:var(--blanco);
+}
+.campo input:focus,.btn-principal:focus-visible,.btn-google:focus-visible,.btn-secundario:focus-visible{
+  outline:2px solid var(--negro);outline-offset:1px;border-color:var(--negro);
+}
+.campo input[readonly]{background:var(--gris);color:#555;}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px;}
+@media (max-width:520px){.grid2{grid-template-columns:1fr;}}
+.casilla{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0 14px;}
+.casilla input{margin-top:3px;}
+.btn-principal,.btn-secundario,.btn-google{
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  width:100%;padding:11px 14px;border-radius:var(--radius);
+  font-weight:700;font-size:14px;text-decoration:none;cursor:pointer;
+}
+.btn-principal{background:var(--amarillo);color:var(--negro);border:0;}
+.btn-principal:hover{background:#e6bd00;}
+.btn-secundario{background:var(--blanco);color:var(--negro);border:1px solid var(--negro);width:auto;display:inline-flex;}
+.btn-secundario:hover{background:var(--gris);}
+.btn-google{background:var(--blanco);color:#1f1f1f;border:1px solid #747775;}
+.btn-google:hover{background:#f8f8f8;}
+.btn-google svg{flex:none;}
+.separador{display:flex;align-items:center;gap:10px;color:#777;font-size:12px;margin:16px 0;}
+.separador::before,.separador::after{content:"";flex:1;border-top:1px solid var(--gris-borde);}
+.ayuda{font-size:12.5px;color:#666;margin:10px 0 0;line-height:1.5;}
+.pie-card{text-align:center;font-size:13px;margin:16px 0 0;}
+.olvido{font-size:13px;margin-top:12px;}
+.olvido summary{cursor:pointer;font-weight:600;}
+.olvido p{margin:8px 0 0;line-height:1.5;}
+
+.aviso{padding:10px 12px;border-radius:var(--radius);margin-bottom:14px;font-size:13px;line-height:1.45;}
+.aviso-ok{background:#e8f5ec;border:1px solid #b5dcc1;color:var(--verde);}
+.aviso-error{background:#fdecea;border:1px solid #f3b8b3;color:var(--rojo);}
+
+/* ---------- mis pedidos ---------- */
+.saludo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;}
+.saludo h2{margin:0;font-size:19px;font-weight:800;}
+.saludo form{margin:0;}
+.table-wrap{overflow-x:auto;border:1px solid var(--gris-borde);border-radius:var(--radius);}
+table.pedidos{width:100%;border-collapse:collapse;font-size:13px;}
+table.pedidos th{
+  background:var(--negro);color:var(--amarillo);font-family:Montserrat,sans-serif;
+  font-weight:700;font-size:11px;text-transform:uppercase;padding:8px;text-align:left;
+}
+table.pedidos td{border-bottom:1px solid var(--gris-borde);padding:9px 8px;vertical-align:middle;}
+table.pedidos tr:last-child td{border-bottom:0;}
+.pedidos .p-ver a{font-weight:700;}
+/* En celular cada pedido es una tarjeta: número y fecha, trabajo, estado y "Ver". */
+@media (max-width:560px){
+  table.pedidos thead{display:none;}
+  table.pedidos,table.pedidos tbody,table.pedidos td{display:block;}
+  table.pedidos tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 12px;border-bottom:1px solid var(--gris-borde);}
+  table.pedidos tr:last-child{border-bottom:0;}
+  table.pedidos td{border:0;padding:0;}
+  table.pedidos .p-fecha{text-align:right;color:#666;}
+  table.pedidos .p-titulo{grid-column:1 / -1;}
+  table.pedidos .p-ver{text-align:right;align-self:center;}
+  table.pedidos .estado{white-space:normal;border-radius:var(--radius);}
+}
+.estado{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--gris);border:1px solid var(--gris-borde);font-size:12px;font-weight:600;white-space:nowrap;}
+.vacio{color:#666;line-height:1.5;margin:0;}
+
+/* ---------- textos ---------- */
+.texto h2{font-size:15px;margin:20px 0 6px;}
+.texto h2:first-child{margin-top:0;}
+.texto p,.texto li{line-height:1.6;}
+.texto ul{padding-left:20px;}
+
+.foot{text-align:center;font-size:12px;color:#555;margin-top:20px;}
+.foot a{color:#555;}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}

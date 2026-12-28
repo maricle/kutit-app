@@ -110,6 +110,31 @@ CREATE TABLE IF NOT EXISTS empresa (
 """
 
 
+# Cuentas de los clientes externos. La contraseña se guarda cifrada (ver
+# cuentas.py) y puede faltar si la cuenta entra solo con Google.
+# email_verificado: lo confirmó Google. sesion_version: al cambiarla se cierran
+# todas las sesiones abiertas de esa cuenta. reset_huella: del enlace para crear
+# una contraseña nueva (la base guarda la huella, no el enlace).
+SCHEMA_CLIENTES = """
+CREATE TABLE IF NOT EXISTS clientes (
+    id SERIAL PRIMARY KEY,
+    nombre TEXT NOT NULL,
+    email TEXT NOT NULL,
+    telefono TEXT,
+    clave_hash TEXT,
+    google_sub TEXT UNIQUE,
+    email_verificado BOOLEAN NOT NULL DEFAULT FALSE,
+    sesion_version INTEGER NOT NULL DEFAULT 1,
+    reset_huella TEXT,
+    reset_vence TIMESTAMPTZ,
+    activo BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ultimo_ingreso TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS clientes_email_unico ON clientes (lower(email));
+"""
+
+
 async def get_pool() -> asyncpg.Pool:
     global _pool
     if _pool is None:
@@ -127,6 +152,7 @@ async def init_db():
         await con.execute(SCHEMA_CONFIGURACION_MAQUINA)
         await con.execute(SCHEMA_PLANOS_GENERADOS)
         await con.execute(SCHEMA_EMPRESA)
+        await con.execute(SCHEMA_CLIENTES)
         await con.execute("INSERT INTO empresa (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
         for columna in (
             "odoo_pedido_id INTEGER",
@@ -144,6 +170,12 @@ async def init_db():
             "ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS token_publico TEXT NOT NULL "
             "DEFAULT replace(gen_random_uuid()::text, '-', '')"
         )
+        # Cuenta del cliente que hizo el pedido (NULL = sin cuenta).
+        await con.execute(
+            "ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS cliente_id INTEGER "
+            "REFERENCES clientes(id) ON DELETE SET NULL"
+        )
+        await con.execute("CREATE INDEX IF NOT EXISTS solicitudes_cliente_id ON solicitudes (cliente_id)")
         # Los pedidos que ya existían se cortaban con la router.
         await con.execute(
             "ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS tipo_corte TEXT NOT NULL DEFAULT 'router'"
@@ -217,18 +249,18 @@ def _hoy_argentina() -> str:
     return (datetime.now(timezone.utc) - timedelta(hours=3)).date().isoformat()
 
 
-async def crear_solicitud(datos) -> int:
+async def crear_solicitud(datos, cliente_id: int | None = None) -> int:
     pool = await get_pool()
     async with pool.acquire() as con, con.transaction():
         solicitud_id = await con.fetchval(
             """INSERT INTO solicitudes
                (contacto, telefono, email, fecha, con_material, material, material_id, material_manual_id,
-                tipo_corte, estado)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'esperando_confirmacion_whatsapp')
+                tipo_corte, estado, cliente_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'esperando_confirmacion_whatsapp', $10)
                RETURNING id""",
             datos.contacto, datos.telefono, datos.email, datos.fecha or _hoy_argentina(),
             int(datos.con_material), datos.material, datos.material_id, datos.material_manual_id,
-            datos.tipo_corte.value,
+            datos.tipo_corte.value, cliente_id,
         )
         for c in datos.cortes:
             await _insertar_linea(con, solicitud_id, c)
@@ -523,3 +555,124 @@ async def guardar_logo_empresa(logo_png: bytes | None) -> None:
         "UPDATE empresa SET logo = $1, logo_actualizado_en = CASE WHEN $1::bytea IS NULL THEN NULL ELSE now() END WHERE id = 1",
         logo_png,
     )
+
+
+# ---------------------------------------------------------------- clientes
+
+_CAMPOS_CLIENTE = """id, nombre, email, telefono, clave_hash, google_sub, email_verificado,
+    sesion_version, activo, creado_en, ultimo_ingreso"""
+
+
+async def crear_cliente(nombre: str, email: str, telefono: str | None, clave_hash: str | None = None,
+                        google_sub: str | None = None, email_verificado: bool = False) -> int | None:
+    """El id de la cuenta nueva, o None si ya hay una con ese correo o esa cuenta de Google."""
+    pool = await get_pool()
+    try:
+        return await pool.fetchval(
+            """INSERT INTO clientes (nombre, email, telefono, clave_hash, google_sub, email_verificado)
+               VALUES ($1, $2, $3, $4, $5, $6) RETURNING id""",
+            nombre, email, telefono, clave_hash, google_sub, email_verificado,
+        )
+    except asyncpg.UniqueViolationError:
+        return None
+
+
+async def _cliente_donde(condicion: str, valor):
+    pool = await get_pool()
+    fila = await pool.fetchrow(f"SELECT {_CAMPOS_CLIENTE} FROM clientes WHERE {condicion}", valor)
+    return dict(fila) if fila else None
+
+
+async def obtener_cliente(cliente_id: int):
+    return await _cliente_donde("id = $1", cliente_id)
+
+
+async def obtener_cliente_por_email(email: str):
+    return await _cliente_donde("lower(email) = lower($1)", email)
+
+
+async def obtener_cliente_por_google(google_sub: str):
+    return await _cliente_donde("google_sub = $1", google_sub)
+
+
+async def vincular_google(cliente_id: int, google_sub: str, anular_clave: bool) -> None:
+    """Une la cuenta con Google. Si el correo no estaba verificado, la contraseña
+    pudo ponerla otra persona que usó ese correo: se anula y se cierran sus sesiones."""
+    pool = await get_pool()
+    await pool.execute(
+        """UPDATE clientes SET google_sub = $2, email_verificado = TRUE,
+               clave_hash = CASE WHEN $3 THEN NULL ELSE clave_hash END,
+               sesion_version = sesion_version + CASE WHEN $3 THEN 1 ELSE 0 END
+           WHERE id = $1""",
+        cliente_id, google_sub, anular_clave,
+    )
+
+
+async def registrar_ingreso(cliente_id: int) -> None:
+    pool = await get_pool()
+    await pool.execute("UPDATE clientes SET ultimo_ingreso = now() WHERE id = $1", cliente_id)
+
+
+async def actualizar_datos_cliente(cliente_id: int, nombre: str, telefono: str) -> None:
+    pool = await get_pool()
+    await pool.execute("UPDATE clientes SET nombre = $2, telefono = $3 WHERE id = $1", cliente_id, nombre, telefono)
+
+
+async def cambiar_clave_cliente(cliente_id: int, clave_hash: str) -> int:
+    """Guarda la contraseña nueva, anula el enlace pendiente y cierra las demás
+    sesiones. Devuelve la versión nueva de la sesión."""
+    pool = await get_pool()
+    return await pool.fetchval(
+        """UPDATE clientes SET clave_hash = $2, sesion_version = sesion_version + 1,
+               reset_huella = NULL, reset_vence = NULL
+           WHERE id = $1 RETURNING sesion_version""",
+        cliente_id, clave_hash,
+    )
+
+
+async def guardar_enlace_clave(cliente_id: int, huella: str, vigencia_seg: int) -> None:
+    pool = await get_pool()
+    await pool.execute(
+        "UPDATE clientes SET reset_huella = $2, reset_vence = now() + make_interval(secs => $3) WHERE id = $1",
+        cliente_id, huella, float(vigencia_seg),
+    )
+
+
+async def obtener_cliente_por_enlace_clave(huella: str):
+    return await _cliente_donde("reset_huella = $1 AND reset_vence > now() AND activo", huella)
+
+
+async def listar_clientes(busqueda: str = "") -> list[dict]:
+    pool = await get_pool()
+    filas = await pool.fetch(
+        """SELECT c.id, c.nombre, c.email, c.telefono, c.google_sub IS NOT NULL AS con_google,
+                  c.clave_hash IS NOT NULL AS con_clave, c.activo, c.creado_en, c.ultimo_ingreso,
+                  count(s.id) AS pedidos
+           FROM clientes c LEFT JOIN solicitudes s ON s.cliente_id = c.id
+           WHERE $1 = '' OR c.nombre ILIKE '%' || $1 || '%' OR c.email ILIKE '%' || $1 || '%'
+                 OR c.telefono ILIKE '%' || $1 || '%'
+           GROUP BY c.id ORDER BY c.creado_en DESC LIMIT 200""",
+        busqueda,
+    )
+    return _rows_a_dicts(filas)
+
+
+async def listar_solicitudes_de_cliente(cliente_id: int) -> list[dict]:
+    pool = await get_pool()
+    filas = await pool.fetch(
+        """SELECT id, fecha, material, con_material, tipo_corte, estado, etapa_produccion, token_publico,
+                  creado_en
+           FROM solicitudes WHERE cliente_id = $1 ORDER BY creado_en DESC""",
+        cliente_id,
+    )
+    return _rows_a_dicts(filas)
+
+
+async def asociar_solicitud_a_cliente(solicitud_id: int, cliente_id: int) -> bool:
+    """Guarda el pedido en la cuenta. No lo saca de otra cuenta."""
+    pool = await get_pool()
+    return bool(await pool.fetchval(
+        """UPDATE solicitudes SET cliente_id = $2
+           WHERE id = $1 AND (cliente_id IS NULL OR cliente_id = $2) RETURNING id""",
+        solicitud_id, cliente_id,
+    ))

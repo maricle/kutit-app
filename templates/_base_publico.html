@@ -1,0 +1,28 @@
+{% from "_cuenta.html" import enlace_cuenta %}<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}Clever CNC{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/publico.css?v={{ static_v }}">
+{% block head %}{% endblock %}
+</head>
+<body>
+
+<div class="topbar">
+  <a href="/" class="volver-clever">← Pedir un corte</a>
+  {% block enlace_cuenta %}{{ enlace_cuenta(cliente) }}{% endblock %}
+  <h1>Clever CNC</h1>
+  <p>{% block subtitulo %}{% endblock %}</p>
+</div>
+
+<div class="wrap {% block ancho %}{% endblock %}">
+  {% block content %}{% endblock %}
+  <div class="foot">Clever CNC — info@clevercnc.com.ar — (379) 409-9636 · <a href="/privacidad">Privacidad</a></div>
+</div>
+
+</body>
+</html>

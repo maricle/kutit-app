@@ -5,8 +5,10 @@ import hmac
 import io
 import json
 import re
+import secrets
 import unicodedata
 import time
+import urllib.parse
 import weakref
 from contextlib import asynccontextmanager
 from datetime import date, timedelta, timezone
@@ -20,6 +22,7 @@ from pydantic import ValidationError
 
 import calculos
 import config
+import cuentas
 import db
 import formas
 import odoo_client
@@ -63,13 +66,17 @@ templates = Jinja2Templates(directory="templates")
 # Versión de los archivos estáticos: cambia en cada arranque (cada deploy), así
 # el navegador no sigue usando un CSS/JS viejo de su caché.
 templates.env.globals["static_v"] = str(int(time.time()))
+templates.env.globals["cuentas_activas"] = lambda: config.cuentas_activas()
 
 
 def sesion_activa(request: Request) -> bool:
-    # Login del panel desactivado a pedido, temporalmente (panel queda público).
-    # Para reactivarlo, volver a:
-    # return security.token_valido(request.cookies.get(security.SESSION_COOKIE_NAME))
-    return True
+    # Mientras falten las variables de las cuentas (config.faltantes_cuentas),
+    # el panel sigue abierto, como se decidió. Con las cuentas activas, el
+    # personal entra con la clave del taller (DASHBOARD_API_KEY). Google es
+    # solo para los clientes.
+    if not config.cuentas_activas():
+        return True
+    return security.token_valido(request.cookies.get(security.SESSION_COOKIE_NAME))
 
 
 def requerir_sesion(request: Request):
@@ -205,17 +212,18 @@ async def index(request: Request):
             "honeypot_field": config.HONEYPOT_FIELD_NAME,
             "whatsapp_number": config.WHATSAPP_NUMBER,
             "clever_site_url": config.CLEVER_SITE_URL,
+            "cliente": await cliente_actual(request),
         },
     )
 
 
-async def _crear_solicitud(datos: SolicitudCorteIn) -> int:
+async def _crear_solicitud(datos: SolicitudCorteIn, cliente_id: int | None = None) -> int:
     datos.cortes = [c for c in datos.cortes if not fila_vacia(c)]
     if not datos.cortes:
         raise HTTPException(status_code=400, detail="Agregá al menos un corte")
     await _completar_material_por_defecto(datos)
 
-    solicitud_id = await db.crear_solicitud(datos)
+    solicitud_id = await db.crear_solicitud(datos, cliente_id=cliente_id)
 
     solicitud = await _preparar_solicitud_para_odoo(await db.obtener_solicitud(solicitud_id))
     try:
@@ -243,7 +251,9 @@ async def crear_solicitud_endpoint(request: Request):
     for c in datos.cortes:
         c.forma = None  # las piezas con forma (DXF) se cargan solo desde el panel interno
 
-    solicitud_id = await _crear_solicitud(datos)
+    # Si entró con su cuenta, el pedido queda en "Mis pedidos".
+    cliente = await cliente_actual(request)
+    solicitud_id = await _crear_solicitud(datos, cliente_id=cliente["id"] if cliente else None)
     solicitud = await db.obtener_solicitud(solicitud_id)
     return {
         "ok": True, "id": solicitud_id, "estado": "esperando_confirmacion_whatsapp",
@@ -411,13 +421,22 @@ async def plano_cliente_pdf_endpoint(solicitud: dict = Depends(_solicitud_de_cli
     )
 
 
+AVISOS_PEDIDO = {
+    "guardado": "Listo: el pedido quedó guardado en tu cuenta.",
+    "otra": "Este pedido ya está guardado en otra cuenta.",
+}
+
+
 @app.get("/pedido/{solicitud_id}", response_class=HTMLResponse)
-async def ver_pedido(request: Request, solicitud_id: int, t: str = ""):
+async def ver_pedido(request: Request, solicitud_id: int, t: str = "", cuenta: str = ""):
     solicitud = await db.obtener_solicitud(solicitud_id)
     if not solicitud:
         return templates.TemplateResponse(
             request, "pedido_no_encontrado.html", {}, status_code=404
         )
+    cliente = await cliente_actual(request)
+    es_suyo = bool(cliente) and solicitud.get("cliente_id") == cliente["id"]
+    token_ok = _token_cliente_valido(solicitud, t)
     return templates.TemplateResponse(
         request,
         "ver_pedido.html",
@@ -427,7 +446,13 @@ async def ver_pedido(request: Request, solicitud_id: int, t: str = ""):
             "etapa_label": ETAPAS_LABELS.get(solicitud["etapa_produccion"]),
             "whatsapp_number": config.WHATSAPP_NUMBER,
             "clever_site_url": config.CLEVER_SITE_URL,
-            "token": t if _token_cliente_valido(solicitud, t) else None,
+            # Quien tiene el pedido en su cuenta lo ve completo aunque entre sin el enlace.
+            "token": solicitud["token_publico"] if es_suyo else (t if token_ok else None),
+            "cliente": cliente,
+            "es_suyo": es_suyo,
+            "puede_guardar": config.cuentas_activas() and token_ok and not solicitud.get("cliente_id"),
+            "url_privada": _url_cliente(solicitud) if token_ok else None,
+            "aviso_cuenta": AVISOS_PEDIDO.get(cuenta),
         },
     )
 
@@ -767,18 +792,15 @@ async def importar_dxf_endpoint(archivo: UploadFile = File(...)):
 
 @app.post("/dashboard/login")
 async def dashboard_login(request: Request, api_key: str = Form(...)):
+    ip = f"ip:{_ip(request)}"
+    if _intentos_ip.bloqueado(ip):
+        return _login_interno(request, "Hubo demasiados intentos. Esperá 15 minutos.", 429)
     if not security.api_key_valida(api_key):
-        return templates.TemplateResponse(
-            request, "login.html", {"error": "API key inválida"}, status_code=401
-        )
+        _intentos_ip.fallo(ip)
+        return _login_interno(request, "API key inválida", 401)
     resp = RedirectResponse(url="/dashboard", status_code=303)
-    resp.set_cookie(
-        security.SESSION_COOKIE_NAME,
-        security.crear_token_sesion(),
-        max_age=security.SESSION_MAX_AGE,
-        httponly=True,
-        samesite="lax",
-    )
+    _poner_cookie(resp, request, security.SESSION_COOKIE_NAME, security.crear_token_sesion(),
+                  security.SESSION_MAX_AGE)
     return resp
 
 
@@ -1249,3 +1271,386 @@ async def plano_etiquetas_endpoint(solicitud_id: int):
         content=contenido, media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="solicitud-{solicitud_id}-etiquetas.pdf"'},
     )
+
+
+# ---------------------------------------------------------------- cuentas de clientes
+# Se activan solo con las variables de config.faltantes_cuentas(); mientras
+# tanto estas páginas no existen (404) y el formulario sigue como siempre.
+
+COOKIE_CLIENTE = "kutit_cliente"
+DURACION_SESION_CLIENTE = 60 * 60 * 24 * 30  # 30 días
+COOKIE_GOOGLE = "kutit_google"
+DURACION_INGRESO_GOOGLE = 60 * 10  # para volver de Google
+_intentos_email = cuentas.LimiteIntentos(maximo=8, ventana_seg=15 * 60)
+_intentos_ip = cuentas.LimiteIntentos(maximo=40, ventana_seg=15 * 60)
+_registros_ip = cuentas.LimiteIntentos(maximo=10, ventana_seg=60 * 60)
+
+AVISOS_CUENTA = {
+    "datos": "Guardamos tus datos.",
+    "clave": "Listo: tu contraseña nueva ya está activa.",
+    "clave_anulada": ("Uniste tu cuenta con Google. Por seguridad, la contraseña que tenía quedó sin efecto: "
+                      "podés seguir entrando con Google o crear una nueva más abajo."),
+    "google_cancelado": "No se completó el ingreso con Google.",
+    "google_vencido": "Pasó demasiado tiempo. Probá ingresar de nuevo.",
+}
+
+
+def requerir_cuentas():
+    if not config.cuentas_activas():
+        raise HTTPException(status_code=404, detail="No encontrado")
+
+
+def _url_base(request: Request) -> str:
+    if config.PUBLIC_BASE_URL:
+        return config.PUBLIC_BASE_URL
+    # Railway atiende por HTTPS y le pasa la visita a la app por HTTP.
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip() or request.url.scheme
+    return f"{proto}://{request.headers.get('host') or request.url.netloc}"
+
+
+def _ip(request: Request) -> str:
+    reenviada = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return reenviada or (request.client.host if request.client else "")
+
+
+def _poner_cookie(resp: Response, request: Request, nombre: str, valor: str, max_age: int) -> None:
+    resp.set_cookie(nombre, valor, max_age=max_age, httponly=True, samesite="lax",
+                    secure=_url_base(request).startswith("https://"))
+
+
+def _redirigir(url: str) -> RedirectResponse:
+    return RedirectResponse(url=url, status_code=303)
+
+
+def _login_interno(request: Request, error: str, status_code: int):
+    return templates.TemplateResponse(request, "login.html", {"error": error}, status_code=status_code)
+
+
+async def cliente_actual(request: Request) -> dict | None:
+    """La cuenta del cliente que está navegando, o None."""
+    if not config.cuentas_activas():
+        return None
+    datos = security.leer_firmado("cliente", request.cookies.get(COOKIE_CLIENTE), DURACION_SESION_CLIENTE)
+    if not datos or not isinstance(datos.get("id"), int):
+        return None
+    cliente = await db.obtener_cliente(datos["id"])
+    if not cliente or not cliente["activo"] or cliente["sesion_version"] != datos.get("v"):
+        return None
+    return cliente
+
+
+def _iniciar_sesion_cliente(resp: Response, request: Request, cliente_id: int, version: int) -> None:
+    _poner_cookie(resp, request, COOKIE_CLIENTE, security.firmar("cliente", {"id": cliente_id, "v": version}),
+                  DURACION_SESION_CLIENTE)
+
+
+async def _entrar(request: Request, cliente: dict, siguiente: str) -> RedirectResponse:
+    await db.registrar_ingreso(cliente["id"])
+    destino = cuentas.destino_seguro(siguiente)
+    if not cliente["telefono"]:  # las cuentas de Google llegan sin teléfono
+        destino = "/mi-cuenta/completar?" + urllib.parse.urlencode({"siguiente": destino})
+    resp = _redirigir(destino)
+    _iniciar_sesion_cliente(resp, request, cliente["id"], cliente["sesion_version"])
+    return resp
+
+
+def _pagina_cuenta(request: Request, plantilla: str, contexto: dict | None = None, status_code: int = 200):
+    return templates.TemplateResponse(request, plantilla, {
+        "whatsapp_number": config.WHATSAPP_NUMBER, "clever_site_url": config.CLEVER_SITE_URL, **(contexto or {}),
+    }, status_code=status_code)
+
+
+@app.get("/ingresar", response_class=HTMLResponse, dependencies=[Depends(requerir_cuentas)])
+async def ingresar_page(request: Request, siguiente: str = "", aviso: str = ""):
+    siguiente = cuentas.destino_seguro(siguiente)
+    if await cliente_actual(request):
+        return _redirigir(siguiente)
+    return _pagina_cuenta(request, "cuenta_ingresar.html", {"siguiente": siguiente, "aviso": AVISOS_CUENTA.get(aviso)})
+
+
+@app.post("/ingresar", dependencies=[Depends(requerir_cuentas)])
+async def ingresar(request: Request, email: str = Form(""), clave: str = Form(""), siguiente: str = Form("")):
+    email = cuentas.normalizar_email(email)
+    claves = (f"email:{email}", f"ip:{_ip(request)}")
+    contexto = {"siguiente": cuentas.destino_seguro(siguiente), "email": email}
+    if _intentos_email.bloqueado(claves[0]) or _intentos_ip.bloqueado(claves[1]):
+        return _pagina_cuenta(request, "cuenta_ingresar.html", {
+            **contexto, "error": "Hubo demasiados intentos. Esperá 15 minutos o ingresá con Google."}, 429)
+    cliente = await db.obtener_cliente_por_email(email) if email else None
+    correcta = await asyncio.to_thread(cuentas.verificar_clave, clave[:cuentas.LARGO_MAXIMO_CLAVE],
+                                       cliente["clave_hash"] if cliente else None)
+    if not correcta or not cliente["activo"]:
+        _intentos_email.fallo(claves[0])
+        _intentos_ip.fallo(claves[1])
+        return _pagina_cuenta(request, "cuenta_ingresar.html", {
+            **contexto, "error": "El correo o la contraseña no son correctos."}, 401)
+    _intentos_email.limpiar(claves[0])
+    return await _entrar(request, cliente, siguiente)
+
+
+@app.get("/registrarme", response_class=HTMLResponse, dependencies=[Depends(requerir_cuentas)])
+async def registrarme_page(request: Request, siguiente: str = ""):
+    siguiente = cuentas.destino_seguro(siguiente)
+    if await cliente_actual(request):
+        return _redirigir(siguiente)
+    return _pagina_cuenta(request, "cuenta_registrarme.html", {"siguiente": siguiente})
+
+
+@app.post("/registrarme", dependencies=[Depends(requerir_cuentas)])
+async def registrarme(request: Request, nombre: str = Form(""), telefono: str = Form(""), email: str = Form(""),
+                      clave: str = Form(""), clave2: str = Form(""), acepto: str = Form(""),
+                      siguiente: str = Form("")):
+    nombre, telefono, email = nombre.strip(), telefono.strip(), cuentas.normalizar_email(email)
+    contexto = {"siguiente": cuentas.destino_seguro(siguiente), "nombre": nombre, "telefono": telefono,
+                "email": email}
+    error = (cuentas.error_de_datos(nombre, telefono, email) or cuentas.error_de_clave(clave, clave2)
+             or (None if acepto else "Para crear la cuenta tenés que aceptar la política de privacidad."))
+    ip = f"ip:{_ip(request)}"
+    if not error and _registros_ip.bloqueado(ip):
+        error = "Se crearon demasiadas cuentas desde esta conexión. Probá más tarde."
+    if error:
+        return _pagina_cuenta(request, "cuenta_registrarme.html", {**contexto, "error": error}, 400)
+    clave_hash = await asyncio.to_thread(cuentas.cifrar_clave, clave)
+    cliente_id = await db.crear_cliente(nombre, email, telefono, clave_hash)
+    if cliente_id is None:
+        return _pagina_cuenta(request, "cuenta_registrarme.html", {
+            **contexto, "error": "Ya hay una cuenta con ese correo. Ingresá con tu contraseña o con Google."}, 409)
+    _registros_ip.fallo(ip)
+    return await _entrar(request, await db.obtener_cliente(cliente_id), siguiente)
+
+
+@app.post("/salir")
+async def salir():
+    resp = _redirigir("/")
+    resp.delete_cookie(COOKIE_CLIENTE)
+    return resp
+
+
+async def _cliente_o_ingresar(request: Request, volver: str):
+    """(cliente, None) o (None, redirección a /ingresar)."""
+    cliente = await cliente_actual(request)
+    if not cliente:
+        return None, _redirigir("/ingresar?" + urllib.parse.urlencode({"siguiente": volver}))
+    return cliente, None
+
+
+async def _pagina_mi_cuenta(request: Request, cliente: dict, aviso: str | None = None, error: str | None = None,
+                            status_code: int = 200):
+    pedidos = await db.listar_solicitudes_de_cliente(cliente["id"])
+    for p in pedidos:
+        p["titulo"] = _titulo_trabajo(p)
+        p["fecha_texto"] = _fecha_solicitud(p)
+        p["url"] = _url_cliente(p)
+        p["estado_texto"] = ESTADOS_LABELS.get(p["estado"], p["estado"])
+        if p["estado"] == "confirmada" and p["etapa_produccion"]:
+            p["estado_texto"] = ETAPAS_LABELS.get(p["etapa_produccion"], p["estado_texto"])
+    return _pagina_cuenta(request, "cuenta_mi_cuenta.html", {
+        "cliente": cliente, "pedidos": pedidos, "aviso": aviso, "error": error}, status_code)
+
+
+@app.get("/mi-cuenta", response_class=HTMLResponse, dependencies=[Depends(requerir_cuentas)])
+async def mi_cuenta_page(request: Request, ok: str = ""):
+    cliente, ingresar_primero = await _cliente_o_ingresar(request, "/mi-cuenta")
+    if ingresar_primero:
+        return ingresar_primero
+    if not cliente["telefono"]:
+        return _redirigir("/mi-cuenta/completar")
+    return await _pagina_mi_cuenta(request, cliente, aviso=AVISOS_CUENTA.get(ok))
+
+
+@app.post("/mi-cuenta/datos", dependencies=[Depends(requerir_cuentas)])
+async def mi_cuenta_datos(request: Request, nombre: str = Form(""), telefono: str = Form("")):
+    cliente, ingresar_primero = await _cliente_o_ingresar(request, "/mi-cuenta")
+    if ingresar_primero:
+        return ingresar_primero
+    nombre, telefono = nombre.strip(), telefono.strip()
+    error = cuentas.error_de_datos(nombre, telefono)
+    if error:
+        return await _pagina_mi_cuenta(request, cliente, error=error, status_code=400)
+    await db.actualizar_datos_cliente(cliente["id"], nombre, telefono)
+    return _redirigir("/mi-cuenta?ok=datos")
+
+
+@app.post("/mi-cuenta/clave", dependencies=[Depends(requerir_cuentas)])
+async def mi_cuenta_clave(request: Request, actual: str = Form(""), nueva: str = Form(""), nueva2: str = Form("")):
+    cliente, ingresar_primero = await _cliente_o_ingresar(request, "/mi-cuenta")
+    if ingresar_primero:
+        return ingresar_primero
+    clave_intentos = f"email:{cliente['email'].lower()}"
+    if cliente["clave_hash"]:
+        if _intentos_email.bloqueado(clave_intentos):
+            return await _pagina_mi_cuenta(request, cliente, error="Hubo demasiados intentos. Esperá 15 minutos.",
+                                           status_code=429)
+        if not await asyncio.to_thread(cuentas.verificar_clave, actual[:cuentas.LARGO_MAXIMO_CLAVE],
+                                       cliente["clave_hash"]):
+            _intentos_email.fallo(clave_intentos)
+            return await _pagina_mi_cuenta(request, cliente, error="La contraseña actual no es correcta.",
+                                           status_code=400)
+    error = cuentas.error_de_clave(nueva, nueva2)
+    if error:
+        return await _pagina_mi_cuenta(request, cliente, error=error, status_code=400)
+    version = await db.cambiar_clave_cliente(cliente["id"], await asyncio.to_thread(cuentas.cifrar_clave, nueva))
+    resp = _redirigir("/mi-cuenta?ok=clave")
+    _iniciar_sesion_cliente(resp, request, cliente["id"], version)  # las otras sesiones se cierran
+    return resp
+
+
+@app.get("/mi-cuenta/completar", response_class=HTMLResponse, dependencies=[Depends(requerir_cuentas)])
+async def completar_page(request: Request, siguiente: str = ""):
+    cliente, ingresar_primero = await _cliente_o_ingresar(request, "/mi-cuenta")
+    if ingresar_primero:
+        return ingresar_primero
+    return _pagina_cuenta(request, "cuenta_completar.html", {
+        "cliente": cliente, "siguiente": cuentas.destino_seguro(siguiente),
+        "nombre": cliente["nombre"], "telefono": cliente["telefono"] or ""})
+
+
+@app.post("/mi-cuenta/completar", dependencies=[Depends(requerir_cuentas)])
+async def completar(request: Request, nombre: str = Form(""), telefono: str = Form(""), siguiente: str = Form("")):
+    cliente, ingresar_primero = await _cliente_o_ingresar(request, "/mi-cuenta")
+    if ingresar_primero:
+        return ingresar_primero
+    nombre, telefono = nombre.strip(), telefono.strip()
+    error = cuentas.error_de_datos(nombre, telefono)
+    if error:
+        return _pagina_cuenta(request, "cuenta_completar.html", {
+            "cliente": cliente, "siguiente": cuentas.destino_seguro(siguiente), "nombre": nombre,
+            "telefono": telefono, "error": error}, 400)
+    await db.actualizar_datos_cliente(cliente["id"], nombre, telefono)
+    return _redirigir(cuentas.destino_seguro(siguiente))
+
+
+@app.post("/pedido/{solicitud_id}/guardar", dependencies=[Depends(requerir_cuentas)])
+async def guardar_pedido_en_cuenta(request: Request, solicitud_id: int, t: str = Form("")):
+    """Suma a la cuenta un pedido que se hizo sin ingresar. Hace falta el
+    enlace privado del pedido: quien lo tiene ya podía verlo completo."""
+    solicitud = await db.obtener_solicitud(solicitud_id)
+    if not solicitud or not _token_cliente_valido(solicitud, t):
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    url = _url_cliente(solicitud)
+    cliente, ingresar_primero = await _cliente_o_ingresar(request, url)
+    if ingresar_primero:
+        return ingresar_primero
+    guardado = await db.asociar_solicitud_a_cliente(solicitud_id, cliente["id"])
+    return _redirigir(url + ("&cuenta=guardado" if guardado else "&cuenta=otra"))
+
+
+@app.get("/restablecer", response_class=HTMLResponse, dependencies=[Depends(requerir_cuentas)])
+async def restablecer_page(request: Request, t: str = ""):
+    cliente = await db.obtener_cliente_por_enlace_clave(cuentas.huella_enlace(t)) if t else None
+    return _pagina_cuenta(request, "cuenta_restablecer.html", {"t": t, "valido": bool(cliente)},
+                          200 if cliente else 404)
+
+
+@app.post("/restablecer", dependencies=[Depends(requerir_cuentas)])
+async def restablecer(request: Request, t: str = Form(""), nueva: str = Form(""), nueva2: str = Form("")):
+    cliente = await db.obtener_cliente_por_enlace_clave(cuentas.huella_enlace(t)) if t else None
+    if not cliente:
+        return _pagina_cuenta(request, "cuenta_restablecer.html", {"t": t, "valido": False}, 404)
+    error = cuentas.error_de_clave(nueva, nueva2)
+    if error:
+        return _pagina_cuenta(request, "cuenta_restablecer.html", {"t": t, "valido": True, "error": error}, 400)
+    version = await db.cambiar_clave_cliente(cliente["id"], await asyncio.to_thread(cuentas.cifrar_clave, nueva))
+    await db.registrar_ingreso(cliente["id"])
+    resp = _redirigir("/mi-cuenta?ok=clave")
+    _iniciar_sesion_cliente(resp, request, cliente["id"], version)
+    return resp
+
+
+@app.get("/privacidad", response_class=HTMLResponse)
+async def privacidad_page(request: Request):
+    return _pagina_cuenta(request, "privacidad.html", {"cliente": await cliente_actual(request)})
+
+
+# ---------------------------------------------------------------- ingreso con Google
+# Solo para los clientes (el personal entra con la clave del taller). El estado
+# viaja en una cookie firmada de 10 minutos, para que nadie pueda completar el
+# ingreso de otro.
+
+def _url_vuelta_google(request: Request) -> str:
+    return _url_base(request) + "/auth/google/callback"
+
+
+@app.get("/auth/google", dependencies=[Depends(requerir_cuentas)])
+async def google_inicio(request: Request, siguiente: str = ""):
+    state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    resp = _redirigir(cuentas.url_google(_url_vuelta_google(request), state, nonce))
+    _poner_cookie(resp, request, COOKIE_GOOGLE,
+                  security.firmar("google", {"s": state, "n": nonce, "d": cuentas.destino_seguro(siguiente)}),
+                  DURACION_INGRESO_GOOGLE)
+    return resp
+
+
+@app.get("/auth/google/callback", dependencies=[Depends(requerir_cuentas)])
+async def google_vuelta(request: Request, code: str = "", state: str = "", error: str = ""):
+    datos = security.leer_firmado("google", request.cookies.get(COOKIE_GOOGLE), DURACION_INGRESO_GOOGLE)
+    resp = await _resolver_google(request, datos, code, state, error)
+    resp.delete_cookie(COOKIE_GOOGLE)
+    return resp
+
+
+async def _resolver_google(request: Request, datos: dict | None, code: str, state: str, error: str):
+    if not datos or not state or not secrets.compare_digest(state, str(datos.get("s", ""))):
+        return _redirigir("/ingresar?aviso=google_vencido")
+    destino = datos["d"]
+    if error or not code:
+        return _redirigir("/ingresar?" + urllib.parse.urlencode({"aviso": "google_cancelado", "siguiente": destino}))
+    try:
+        google = await asyncio.to_thread(cuentas.datos_de_google, code, _url_vuelta_google(request), datos["n"])
+    except cuentas.GoogleError as exc:
+        return _pagina_cuenta(request, "cuenta_ingresar.html", {"siguiente": destino, "error": str(exc)}, 400)
+
+    cliente = await db.obtener_cliente_por_google(google["sub"])
+    if not cliente:
+        cliente = await db.obtener_cliente_por_email(google["email"])
+        if cliente and cliente["google_sub"]:
+            return _pagina_cuenta(request, "cuenta_ingresar.html", {
+                "siguiente": destino,
+                "error": "Ese correo ya está unido a otra cuenta de Google. Escribinos por WhatsApp."}, 409)
+        if cliente:
+            # La cuenta se creó con contraseña y ese correo nunca se comprobó: si
+            # la creó otra persona con este correo, pierde el acceso.
+            anular = not cliente["email_verificado"] and bool(cliente["clave_hash"])
+            await db.vincular_google(cliente["id"], google["sub"], anular_clave=anular)
+            if anular:
+                destino = "/mi-cuenta?ok=clave_anulada"
+        else:
+            await db.crear_cliente(google["nombre"], google["email"], None, google_sub=google["sub"],
+                                   email_verificado=True)
+        cliente = await db.obtener_cliente_por_google(google["sub"])
+    if not cliente or not cliente["activo"]:
+        return _pagina_cuenta(request, "cuenta_ingresar.html", {
+            "siguiente": destino, "error": "No pudimos abrir tu cuenta. Escribinos por WhatsApp."}, 403)
+    return await _entrar(request, cliente, destino)
+
+
+# ---------------------------------------------------------------- panel: cuentas de clientes
+
+@app.get("/dashboard/clientes", response_class=HTMLResponse)
+async def clientes_page(request: Request, q: str = ""):
+    if not sesion_activa(request):
+        return templates.TemplateResponse(request, "login.html")
+    activas = config.cuentas_activas()
+    return templates.TemplateResponse(request, "clientes.html", {
+        # Con las cuentas apagadas el panel queda abierto: no se listan.
+        "clientes": await db.listar_clientes(q.strip()[:100]) if activas else [],
+        "q": q, "faltantes": config.faltantes_cuentas(), "active_nav": "clientes",
+        "url_vuelta_google": _url_vuelta_google(request), "hora_argentina": _HORA_ARGENTINA,
+    })
+
+
+@app.post("/dashboard/clientes/{cliente_id}/enlace-clave",
+          dependencies=[Depends(requerir_sesion), Depends(requerir_cuentas)])
+async def enlace_clave_cliente(request: Request, cliente_id: int):
+    """Enlace de un solo uso, válido 24 horas, para que el cliente cree una
+    contraseña nueva. El taller se lo manda por WhatsApp."""
+    cliente = await db.obtener_cliente(cliente_id)
+    if not cliente:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
+    clave, huella = cuentas.nuevo_enlace_clave()
+    await db.guardar_enlace_clave(cliente_id, huella, cuentas.VIGENCIA_ENLACE_CLAVE)
+    url = f"{_url_base(request)}/restablecer?t={clave}"
+    texto = (f"Hola {cliente['nombre'].split(' ')[0]}! Para crear tu nueva contraseña de Clever CNC entrá acá "
+             f"(vale por 24 horas y una sola vez): {url}")
+    return {"url": url, "telefono": cliente["telefono"], "whatsapp": "https://wa.me/?" + urllib.parse.urlencode(
+        {"text": texto}, quote_via=urllib.parse.quote)}
