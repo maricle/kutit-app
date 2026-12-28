@@ -1,0 +1,40 @@
+{% extends "_base_publico.html" %}
+{% from "_cuenta.html" import boton_google, avisos %}
+{% block title %}Ingresar — Clever CNC{% endblock %}
+{% block subtitulo %}Ingresá para ver tus pedidos{% endblock %}
+{% block enlace_cuenta %}{% endblock %}
+{% block ancho %}wrap-angosto{% endblock %}
+
+{% block content %}
+<div class="card">
+  <h2 class="section-titulo">Ingresar</h2>
+  {{ avisos(aviso, error) }}
+
+  {{ boton_google('Continuar con Google', siguiente) }}
+
+  <div class="separador">o con tu correo</div>
+
+  <form method="post" action="/ingresar">
+    <input type="hidden" name="siguiente" value="{{ siguiente }}">
+    <div class="campo">
+      <label for="email">Correo electrónico</label>
+      <input type="email" id="email" name="email" value="{{ email or '' }}" required autocomplete="email" maxlength="254">
+    </div>
+    <div class="campo">
+      <label for="clave">Contraseña</label>
+      <input type="password" id="clave" name="clave" required autocomplete="current-password" maxlength="128">
+    </div>
+    <button type="submit" class="btn-principal">Ingresar</button>
+  </form>
+  <p class="ayuda">¿Creaste la cuenta con Gmail? Entrá con el botón de Google.</p>
+
+  {% set mensaje = "Hola! Me olvidé la contraseña de mi cuenta de Clever CNC. Mi correo es: " %}
+  <details class="olvido">
+    <summary>Me olvidé la contraseña</summary>
+    <p>Escribinos por WhatsApp <strong>desde el número de tu cuenta</strong> y te mandamos un enlace para crear una nueva.
+      <a href="https://wa.me/{{ whatsapp_number }}?text={{ mensaje | urlencode }}" target="_blank" rel="noopener">Escribir por WhatsApp</a></p>
+  </details>
+
+  <p class="pie-card">¿No tenés cuenta? <a href="/registrarme?siguiente={{ siguiente | urlencode }}">Creá una</a></p>
+</div>
+{% endblock %}

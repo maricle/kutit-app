@@ -262,7 +262,7 @@ class TipoDeCorte(PaginaInterna):
     def test_el_formulario_publico_no_elige_el_tipo(self):
         recibido = {}
 
-        async def crear(datos):
+        async def crear(datos, cliente_id=None):
             recibido["tipo"] = datos.tipo_corte
             return 7
 
@@ -276,7 +276,7 @@ class TipoDeCorte(PaginaInterna):
         self.materiales = (SIN_ODOO, PROPIOS + [{"id": 4, "nombre": "MDF Blanco 18"}])
         recibido = {}
 
-        async def crear(datos):
+        async def crear(datos, cliente_id=None):
             recibido["datos"] = datos
             return 7
 
@@ -293,7 +293,7 @@ class TipoDeCorte(PaginaInterna):
     def test_material_elegido_no_se_reemplaza(self):
         recibido = {}
 
-        async def crear(datos):
+        async def crear(datos, cliente_id=None):
             recibido["datos"] = datos
             return 7
 

@@ -16,6 +16,7 @@
       {% if solicitud.fecha %}<span title="Fecha del pedido">{{ solicitud.fecha.split('-') | reverse | join('/') }}</span>{% endif %}
       <span class="badge badge-secondary">{{ estado_label }}</span>
       {% if etapa_label %}<span class="badge badge-secondary">{{ etapa_label }}</span>{% endif %}
+      {% if solicitud.cliente_id %}<span class="badge badge-info" title="El cliente lo ve en Mis pedidos">Con cuenta</span>{% endif %}
       {% if solicitud.odoo_pedido_nombre %}<span class="badge badge-success">Odoo: {{ solicitud.odoo_pedido_nombre }}</span>{% endif %}
       <button type="button" class="btn btn-outline-secondary btn-sm ml-auto" data-toggle="collapse" data-target="#datosPedido" aria-expanded="false" aria-controls="datosPedido">{{ 'Ver datos' if bloqueada else 'Editar' }}</button>
     </div>

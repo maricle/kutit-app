@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_cuenta.html" import enlace_cuenta %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -53,6 +53,12 @@
     font-family:"Open Sans",sans-serif;
   }
   .volver-clever:hover{opacity:1;text-decoration:underline;}
+  .cuenta-enlace{position:absolute;top:14px;right:16px;}
+  .cuenta-enlace a{color:var(--amarillo);font-size:12.5px;font-weight:700;text-decoration:none;font-family:"Open Sans",sans-serif;}
+  .cuenta-enlace a:hover{text-decoration:underline;}
+  @media (max-width:520px){.topbar{padding-top:42px;}}
+  .cuenta-nota{font-size:12.5px;color:#666;margin:0 0 12px;}
+  .cuenta-nota a{color:var(--negro);font-weight:600;}
   .topbar h1{
     margin:0;
     font-size:22px;
@@ -509,6 +515,7 @@
 
 <div class="topbar">
   <a href="{{ clever_site_url }}" class="volver-clever">← Volver a Clever CNC</a>
+  {{ enlace_cuenta(cliente, '/') }}
   <h1>Clever CNC</h1>
 </div>
 
@@ -531,18 +538,23 @@
     <div data-paso-contenido="1">
       <div class="card">
         <h2>Tus datos</h2>
+        {% if cliente %}
+        <p class="cuenta-nota">Pedís con tu cuenta ({{ cliente.email }}): el pedido va a quedar en <a href="/mi-cuenta">Mis pedidos</a>.</p>
+        {% elif cuentas_activas() %}
+        <p class="cuenta-nota">¿Tenés cuenta? <a href="/ingresar?siguiente=%2F">Ingresá</a> y tus datos se cargan solos.</p>
+        {% endif %}
         <div class="grid2">
           <div class="field">
             <label for="contacto">Nombre y apellido *</label>
-            <input type="text" id="contacto" required>
+            <input type="text" id="contacto" required value="{{ cliente.nombre if cliente else '' }}">
           </div>
           <div class="field">
             <label for="telefono">WhatsApp *</label>
-            <input type="tel" id="telefono" required placeholder="379...">
+            <input type="tel" id="telefono" required placeholder="379..." value="{{ (cliente.telefono or '') if cliente else '' }}">
           </div>
           <div class="field" style="grid-column:1 / -1;">
             <label for="email">Correo electrónico (opcional)</label>
-            <input type="email" id="email">
+            <input type="email" id="email" value="{{ cliente.email if cliente else '' }}">
           </div>
         </div>
       </div>
@@ -671,7 +683,7 @@
     </div>
   </div>
 
-  <div class="foot">Clever CNC — info@clevercnc.com.ar — (379) 409-9636</div>
+  <div class="foot">Clever CNC — info@clevercnc.com.ar — (379) 409-9636{% if cuentas_activas() %} · <a href="/privacidad" style="color:inherit">Privacidad</a>{% endif %}</div>
 </div>
 
 <!-- ============ MODAL DE CANTOS (desktop) ============ -->

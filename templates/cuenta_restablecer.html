@@ -1,0 +1,32 @@
+{% extends "_base_publico.html" %}
+{% from "_cuenta.html" import avisos %}
+{% block title %}Nueva contraseña — Clever CNC{% endblock %}
+{% block head %}<meta name="referrer" content="no-referrer">{% endblock %}
+{% block subtitulo %}Creá tu nueva contraseña{% endblock %}
+{% block enlace_cuenta %}{% endblock %}
+{% block ancho %}wrap-angosto{% endblock %}
+
+{% block content %}
+<div class="card">
+  <h2 class="section-titulo">Nueva contraseña</h2>
+  {% if valido %}
+  {{ avisos(None, error) }}
+  <form method="post" action="/restablecer">
+    <input type="hidden" name="t" value="{{ t }}">
+    <div class="campo">
+      <label for="nueva">Contraseña nueva</label>
+      <input type="password" id="nueva" name="nueva" required autocomplete="new-password" minlength="8" maxlength="128" autofocus>
+    </div>
+    <div class="campo">
+      <label for="nueva2">Repetila</label>
+      <input type="password" id="nueva2" name="nueva2" required autocomplete="new-password" minlength="8" maxlength="128">
+    </div>
+    <p class="ayuda" style="margin:0 0 12px">Al menos 8 caracteres. Al guardarla se cierran las sesiones abiertas en otros equipos.</p>
+    <button type="submit" class="btn-principal">Guardar contraseña</button>
+  </form>
+  {% else %}
+  <p class="vacio">Este enlace no sirve o ya venció (dura 24 horas y se usa una sola vez). Pedinos uno nuevo por WhatsApp.</p>
+  <p class="pie-card"><a href="https://wa.me/{{ whatsapp_number }}" target="_blank" rel="noopener">Escribir por WhatsApp</a> · <a href="/ingresar">Ingresar</a></p>
+  {% endif %}
+</div>
+{% endblock %}

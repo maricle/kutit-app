@@ -1,0 +1,106 @@
+{% extends "_base_admin.html" %}
+{% block title %}Clientes — Kutit{% endblock %}
+{% block page_heading %}Cuentas de clientes{% endblock %}
+
+{% block content %}
+<div class="panel-compacto">
+{% if faltantes %}
+<div class="alert alert-warning">
+  <strong>Las cuentas de clientes están apagadas.</strong> Mientras tanto, el formulario y el panel siguen como siempre.
+  Para activarlas, faltan estas variables en Railway: <strong>{{ faltantes | join(', ') }}</strong>.
+  <div class="mt-2 small">
+    En Google, la dirección de regreso autorizada tiene que ser: <code>{{ url_vuelta_google }}</code>.<br>
+    Al activarlas, el panel pide la clave del taller (<code>DASHBOARD_API_KEY</code>). El ingreso con Google es solo para los clientes.
+  </div>
+</div>
+{% else %}
+
+<form class="form-inline mb-2" method="get" action="/dashboard/clientes">
+  <label class="sr-only" for="q">Buscar</label>
+  <input type="search" class="form-control form-control-sm mr-2" id="q" name="q" value="{{ q }}" placeholder="Nombre, correo o WhatsApp" maxlength="100">
+  <button type="submit" class="btn btn-outline-secondary btn-sm">Buscar</button>
+  {% if q %}<a class="btn btn-link btn-sm" href="/dashboard/clientes">Ver todas</a>{% endif %}
+</form>
+
+<div id="enlaceClave" class="alert alert-info d-none" role="status">
+  <div class="mb-1"><strong>Enlace para crear una contraseña nueva</strong> — vale 24 horas y una sola vez.
+    Mandalo solo al WhatsApp de la cuenta: <strong id="enlaceTelefono"></strong>.</div>
+  <div class="input-group input-group-sm mb-2">
+    <input type="text" class="form-control" id="enlaceUrl" readonly aria-label="Enlace para crear una contraseña nueva">
+    <div class="input-group-append">
+      <button type="button" class="btn btn-outline-secondary" id="btnCopiarEnlace">Copiar</button>
+    </div>
+  </div>
+  <a class="btn btn-success btn-sm" id="enlaceWhatsapp" href="#" target="_blank" rel="noopener"><i class="fab fa-whatsapp mr-1"></i>Enviar por WhatsApp</a>
+</div>
+<div id="msgClientes" class="alert alert-danger d-none" role="alert"></div>
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="thead-light">
+        <tr><th>Nombre</th><th>Correo</th><th>WhatsApp</th><th>Entra con</th><th class="text-right">Pedidos</th><th>Creada</th><th>Último ingreso</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for c in clientes %}
+        <tr>
+          <td>{{ c.nombre }}</td>
+          <td>{{ c.email }}</td>
+          <td>{{ c.telefono or '—' }}</td>
+          <td>{{ ['Google' if c.con_google, 'Contraseña' if c.con_clave] | select | join(' y ') or '—' }}</td>
+          <td class="text-right">{{ c.pedidos }}</td>
+          <td>{{ c.creado_en.astimezone(hora_argentina).strftime('%d/%m/%Y') }}</td>
+          <td>{{ c.ultimo_ingreso.astimezone(hora_argentina).strftime('%d/%m/%Y %H:%M') if c.ultimo_ingreso else '—' }}</td>
+          <td class="text-right">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-enlace-clave="{{ c.id }}">Enlace para nueva contraseña</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-muted">{{ 'No hay cuentas que coincidan.' if q else 'Todavía no hay cuentas de clientes.' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% if clientes | length == 200 %}<p class="small text-muted mt-2">Se muestran las 200 más nuevas. Usá la búsqueda para encontrar otras.</p>{% endif %}
+{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  const caja = document.getElementById('enlaceClave');
+  if (!caja) return;
+  const error = document.getElementById('msgClientes');
+  const url = document.getElementById('enlaceUrl');
+  let enviando = false;
+
+  document.querySelectorAll('[data-enlace-clave]').forEach(boton => boton.addEventListener('click', async () => {
+    if (enviando) return;
+    enviando = true;
+    error.classList.add('d-none');
+    try{
+      const res = await fetch(`/dashboard/clientes/${boton.dataset.enlaceClave}/enlace-clave`, {method: 'POST'});
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'No se pudo crear el enlace.');
+      url.value = data.url;
+      document.getElementById('enlaceTelefono').textContent = data.telefono || 'sin teléfono cargado';
+      document.getElementById('enlaceWhatsapp').href = data.whatsapp;
+      caja.classList.remove('d-none');
+      caja.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    }catch(err){
+      error.textContent = err.message === 'Failed to fetch' ? 'No hay conexión con el servidor.' : err.message;
+      error.classList.remove('d-none');
+    }finally{
+      enviando = false;
+    }
+  }));
+
+  document.getElementById('btnCopiarEnlace').addEventListener('click', async () => {
+    try{ await navigator.clipboard.writeText(url.value); }
+    catch(err){ url.select(); document.execCommand('copy'); }
+  });
+})();
+</script>
+{% endblock %}
