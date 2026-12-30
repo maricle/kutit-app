@@ -11,22 +11,27 @@
 <div class="card shadow-sm mb-2">
   <div class="card-body">
     <div class="pedido-resumen">
-      <strong>{{ solicitud.contacto }}</strong>
-      <a class="btn btn-primary btn-sm descarga-plano {{ 'disabled' if not plano_generado or plano_desactualizado }}"
-         href="/dashboard/solicitudes/{{ sol.id }}/plano/pdf?imprimir=true" target="_blank" rel="noopener"
-         {% if not plano_generado or plano_desactualizado %}aria-disabled="true" tabindex="-1"{% endif %}>
-        <i class="fas fa-print mr-1"></i>Imprimir placas
-      </a>
+      {% if solicitud.titulo %}<strong>{{ solicitud.titulo }}</strong><span>{{ solicitud.contacto }}</span>
+      {% else %}<strong>{{ solicitud.contacto }}</strong>{% endif %}
       <span>{{ solicitud.telefono }}</span>
       {% if solicitud.fecha %}<span title="Fecha del pedido">{{ solicitud.fecha.split('-') | reverse | join('/') }}</span>{% endif %}
       <span class="badge badge-secondary">{{ estado_label }}</span>
       {% if etapa_label %}<span class="badge badge-secondary">{{ etapa_label }}</span>{% endif %}
       {% if solicitud.cliente_id %}<span class="badge badge-info" title="El cliente lo ve en Mis pedidos">Con cuenta</span>{% endif %}
       {% if solicitud.odoo_pedido_nombre %}<span class="badge badge-success">Odoo: {{ solicitud.odoo_pedido_nombre }}</span>{% endif %}
-      <button type="button" class="btn btn-outline-secondary btn-sm ml-auto" data-toggle="collapse" data-target="#datosPedido" aria-expanded="false" aria-controls="datosPedido">{{ 'Ver datos' if bloqueada else 'Editar' }}</button>
+      <a class="btn btn-primary btn-sm ml-auto descarga-plano {{ 'disabled' if not plano_generado or plano_desactualizado }}"
+         href="/dashboard/solicitudes/{{ sol.id }}/plano/pdf?imprimir=true" target="_blank" rel="noopener"
+         {% if not plano_generado or plano_desactualizado %}aria-disabled="true" tabindex="-1"{% endif %}>
+        <i class="fas fa-print mr-1"></i>Imprimir placas
+      </a>
+      <button type="button" class="btn btn-outline-secondary btn-sm" data-toggle="collapse" data-target="#datosPedido" aria-expanded="false" aria-controls="datosPedido">{{ 'Ver datos' if bloqueada else 'Editar' }}</button>
     </div>
     <div class="collapse" id="datosPedido">
       <div class="cliente-campos pt-2">
+        <div class="campo-trabajo">
+          <label for="titulo">Nombre del trabajo</label>
+          <input type="text" class="form-control" id="titulo" maxlength="80" value="{{ solicitud.titulo or '' }}" placeholder="Ej.: Placard del dormitorio" {{ 'disabled' if bloqueada }}>
+        </div>
         <div class="campo-nombre">
           <label for="contacto">Nombre y apellido</label>
           <input type="text" class="form-control" id="contacto" value="{{ solicitud.contacto }}" {{ 'disabled' if bloqueada }}>
@@ -63,15 +68,17 @@
 <div class="alert alert-warning py-2 mb-2">Esta solicitud está <strong>terminada</strong> y ya no se puede editar.</div>
 {% endif %}
 
-{# ── 2. Cortes y diagramas ── #}
-{% include "_solapas.html" %}
+{# ── 2. Cortes y diagrama, en la misma pantalla ── #}
+{% include "_cortes_y_diagrama.html" %}
 
 {# ── Acciones: fijas abajo, con los mensajes al lado ── #}
 <div class="pedido-acciones">
   <div id="msgBox" class="d-none" role="status"></div>
   <div class="pedido-acciones-botones">
     {% if not bloqueada %}
-    <button type="button" class="btn btn-outline-primary btn-sm" onclick="guardarCambios()">Guardar cambios</button>
+    <button type="button" class="btn btn-outline-primary btn-sm" id="btnGuardar" onclick="guardarCambios()">Guardar cambios</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="btnActualizarPlano" hidden
+            title="Genera de nuevo el DXF, el PDF y las etiquetas con los cortes guardados">Actualizar plano</button>
     {% endif %}
     {% if solicitud.estado == 'esperando_confirmacion_whatsapp' %}
     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="confirmarSolicitud()">Confirmar (llegó el WhatsApp)</button>
@@ -92,7 +99,6 @@
         <button type="button" class="dropdown-item text-danger" onclick="eliminarSolicitud()">Eliminar definitivamente</button>
       </div>
     </div>
-    {% include "_acciones_solapa.html" %}
   </div>
 </div>
 </div>
@@ -119,6 +125,7 @@ const tablaLineas = PanelLineas.crear({
 
 function recolectarDatos(){
   return {
+    titulo: campo('titulo').value,
     contacto: campo('contacto').value,
     telefono: campo('telefono').value,
     email: campo('email').value,
@@ -138,14 +145,33 @@ async function guardar(){
   datosGuardados = JSON.stringify(datos);
 }
 
+// Guarda y, si el plano guardado ya no coincide con los cortes, lo genera de
+// nuevo (DXF, PDF, etiquetas y lo que ve el cliente).
 async function guardarCambios(){
+  const btn = campo('btnGuardar');
+  const cambiaPlano = !pedido.planoAlDia();
+  const puedeCalcular = !faltaParaCalcular(datosDeCorte());
+  btn.disabled = true;
   try{
     await guardar();
-    mostrarMensaje('ok', 'Cambios guardados. Recargando…');
-    setTimeout(() => location.reload(), 700);
   }catch(err){
     mostrarMensaje('err', err.message);
+    btn.disabled = false;
+    return;
   }
+  if (cambiaPlano && puedeCalcular){
+    mostrarMensaje('ok', 'Cambios guardados. Generando el plano…');
+    try{
+      await pedido.generarPlano(false);
+    }catch(err){
+      mostrarMensaje('err', 'Los cambios se guardaron, pero no se pudo generar el plano: ' + err.message);
+      btn.disabled = false;
+      actualizarBotones();
+      return;
+    }
+  }
+  mostrarMensaje('ok', 'Cambios guardados. Recargando…');
+  setTimeout(() => location.reload(), 700);
 }
 
 // ---------------------------------------------------------------- acciones
@@ -189,35 +215,55 @@ campo('btnCopiarEnlace').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------- plano
-iniciarPedido({
+// Igual que `bloqueada` en el contenido (acá, en otro bloque, no existe).
+const BLOQUEADA = {{ 'true' if solicitud.etapa_produccion == 'terminado' else 'false' }};
+let pedido = null;
+
+// "Guardar cambios" se resalta si hay algo sin guardar; "Actualizar plano"
+// aparece solo si no hay cambios pero el plano guardado quedó viejo.
+function actualizarBotones(){
+  if (!pedido || BLOQUEADA) return;
+  const cambios = hayCambios();
+  const guardarBtn = campo('btnGuardar');
+  guardarBtn.classList.toggle('btn-primary', cambios);
+  guardarBtn.classList.toggle('btn-outline-primary', !cambios);
+  campo('btnActualizarPlano').hidden = cambios || pedido.planoAlDia() || !!campo('planoNoCalculable');
+}
+
+pedido = iniciarPedido({
   nombreJpg: `orden-${String(ID).padStart(6,"0")}`,
   plano: {{ {'placas': plano_generado.resumen.num_placas, 'alDia': not plano_desactualizado} | tojson if plano_generado else 'null' }},
   planoGuardado: () => pedirJson(`/dashboard/solicitudes/${ID}/plano`),
-  // Primera vez que se abre el pedido: se calcula solo. El servidor no
+  // Primera vez que se abre el pedido: se genera solo. El servidor no
   // reemplaza un plano que ya exista (ver `solo_si_falta`).
   automatico: {{ 'true' if calcular_automatico else 'false' }},
+  bloqueada: BLOQUEADA,
   // Los datos del cliente no cambian el diagrama.
   datosPlano: () => ({...datosDeCorte(), espesor_canto_mm: recolectarDatos().espesor_canto_mm}),
-  textoCalcular: hayPlano => hayCambios() ? 'Guardar y calcular' : hayPlano ? 'Recalcular cortes' : 'Calcular cortes',
-
-  async calcular(automatico){
-    // El plano sale de lo guardado: así siempre coincide con los cortes.
-    const conCambios = !automatico && hayCambios();
-    if (conCambios) await guardar();
-    let data;
-    try{
-      data = await pedirJson(
-        `/dashboard/solicitudes/${ID}/plano${automatico ? '?solo_si_falta=true' : ''}`, {method: 'POST'},
-        'No se pudo calcular el plano');
-    }catch(err){
-      throw conCambios ? new Error('Los cambios se guardaron, pero no se pudo calcular: ' + err.message) : err;
-    }
-    if (conCambios && !hayCambios()){
-      location.reload();  // actualiza también los datos del cliente; se abre en Diagramas
-      return null;
-    }
-    return data;
-  },
+  // El plano guardado sale de lo guardado: así siempre coincide con los cortes.
+  generar: automatico => pedirJson(
+    `/dashboard/solicitudes/${ID}/plano${automatico ? '?solo_si_falta=true' : ''}`, {method: 'POST'},
+    'No se pudo calcular el plano'),
+  alCambiarEstado: actualizarBotones,
 });
+actualizarBotones();
+
+if (!BLOQUEADA){
+  campo('btnActualizarPlano').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Generando…';
+    try{
+      await pedido.generarPlano(false);
+      mostrarMensaje('ok', 'Plano actualizado: el DXF, el PDF y las etiquetas ya coinciden con los cortes.');
+    }catch(err){
+      mostrarMensaje('err', err.message || 'No se pudo generar el plano.');
+    }finally{
+      btn.disabled = false;
+      btn.textContent = 'Actualizar plano';
+      actualizarBotones();
+    }
+  });
+}
 </script>
 {% endblock %}

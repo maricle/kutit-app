@@ -1,4 +1,5 @@
-{# Solapa Diagramas: las placas las completa `renderPlano` (static/panel_pedido.js). #}
+{# Diagrama del pedido: las placas las completa `renderPlano` (static/panel_pedido.js),
+   con el plano guardado o con la vista previa de lo que se está cargando. #}
 {% if sol and not tiene_medida_material %}
 <div class="alert alert-warning py-2 mb-2" id="planoNoCalculable">
   <strong>No se puede calcular el plano.</strong>
@@ -13,13 +14,8 @@
 </div>
 {% endif %}
 <div class="alert alert-warning py-2 mb-2" id="planoDesactualizado"{{ ' hidden' if not plano_desactualizado }}>
-  {% if sol %}
-  <strong>⚠ El diagrama, el DXF, el PDF y las etiquetas son del cálculo anterior.</strong>
-  El pedido cambió después, o el plano es de una versión anterior del sistema. Volvé a Cortes y calculá de nuevo.
-  Con los cambios guardados, el cliente no puede ver el plano hasta que lo recalcules.
-  {% else %}
-  <strong>⚠ Este diagrama es del cálculo anterior.</strong> Hubo cambios después. Volvé a Cortes y calculá de nuevo.
-  {% endif %}
+  <strong>⚠ El DXF, el PDF y las etiquetas son del último plano guardado</strong> y no coinciden con estos cortes.
+  Se actualizan con <strong>Guardar cambios</strong> o <strong>Actualizar plano</strong>.
 </div>
 
 <div class="diagrama-cabecera">
@@ -46,7 +42,7 @@
   {% endif %}
 </div>
 {% if plano_generado %}
-<p class="text-muted small mb-2" id="planoGuardadoInfo">Calculado el {{ plano_generado.generado_en.strftime('%d/%m/%Y %H:%M') }}</p>
+<p class="text-muted small mb-2" id="planoGuardadoInfo">Plano guardado el {{ plano_generado.generado_en.strftime('%d/%m/%Y %H:%M') }}</p>
 {% endif %}
 
 <div id="planoMsg" class="d-none" role="status"></div>

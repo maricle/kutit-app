@@ -1,0 +1,25 @@
+{# Cortes y diagrama en la misma pantalla (Nueva solicitud y Detalle). Con
+   lugar, los cortes van a la izquierda y el diagrama a la derecha, fijo al
+   bajar; en pantallas angostas, el diagrama va abajo. El diagrama se
+   actualiza solo con cada cambio (vista previa, no guarda nada); lo maneja
+   `iniciarPedido` (static/panel_pedido.js). `sol` es el pedido, o none en
+   Nueva solicitud. #}
+<div class="pedido-trabajo">
+  <section class="card shadow-sm pedido-cortes" aria-labelledby="tituloCortes">
+    <div class="card-body">
+      <h2 class="pedido-titulo" id="tituloCortes">Cortes <span id="cortesCantidad"></span></h2>
+      {% include "_barra_corte.html" %}
+      {% include "_tabla_lineas.html" %}
+    </div>
+  </section>
+  <section class="card shadow-sm pedido-diagrama" id="panelDiagramas" aria-labelledby="tituloDiagrama">
+    <div class="pedido-progreso" aria-hidden="true"></div>
+    <div class="card-body">
+      <div class="pedido-diagrama-cabecera">
+        <h2 class="pedido-titulo" id="tituloDiagrama">Diagrama</h2>
+        <span id="diagramasEstado" role="status"></span>
+      </div>
+      {% include "_diagrama.html" %}
+    </div>
+  </section>
+</div>

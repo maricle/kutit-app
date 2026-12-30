@@ -496,10 +496,13 @@ _HORA_ARGENTINA = timezone(timedelta(hours=-3))
 
 
 def _titulo_trabajo(solicitud: dict) -> str:
-    """Prioriza el título guardado y conserva el automático en pedidos anteriores."""
-    titulo = " ".join((solicitud.get("titulo_trabajo") or "").split())
+    """Título de la tarjeta del panel y del PDF: el nombre del trabajo si lo
+    tiene ("Placard del dormitorio"); si no, se arma con el tipo de corte y el
+    material, sin la medida de la placa (el nombre completo del material va
+    aparte en la tarjeta)."""
+    titulo = " ".join((solicitud.get("titulo") or solicitud.get("titulo_trabajo") or "").split())
     if titulo:
-        return titulo
+        return f"{titulo} (láser)" if solicitud["tipo_corte"] == "laser" else titulo
     corte = "Corte láser" if solicitud["tipo_corte"] == "laser" else "Corte"
     material = solicitud["material"] or ""
     sin_medida = " ".join(_MEDIDA_PLACA.sub(" ", material).split())
@@ -562,6 +565,7 @@ async def historial_page(request: Request, pedido: int | None = None):
         clave = _clave_cliente(cliente)
         solicitudes = [s for s in solicitudes if _clave_cliente(s) == clave]
     for s in solicitudes:
+        s["titulo"] = _titulo_trabajo(s)
         s["telefono_digitos"] = "".join(filter(str.isdigit, s["telefono"] or ""))
         s["estado_label"] = ESTADOS_LABELS.get(s["estado"], s["estado"])
         s["etapa_label"] = ETAPAS_LABELS.get(s["etapa_produccion"])
@@ -860,7 +864,6 @@ async def nueva_solicitud_page(request: Request):
             "opciones_material": _opciones_material(materiales, materiales_manuales),
             "material_defecto": material_por_defecto(_opciones_material(materiales, materiales_manuales)),
             "tipos_corte": TIPOS_CORTE,
-            "solapa_inicial": "cortes",
             "active_nav": "nueva",
         },
     )
@@ -970,7 +973,6 @@ async def editar_solicitud_page(request: Request, solicitud_id: int):
             "tiene_medida_material": bool(grupos),
             "plano_generado": plano_generado,
             "plano_desactualizado": plano_desactualizado,
-            "solapa_inicial": "diagramas" if plano_generado and not plano_desactualizado else "cortes",
             "calcular_automatico": bool(grupos) and not plano_generado and solicitud["estado"] != "cancelada",
             "url_cliente": _url_cliente(solicitud),
             "estado_label": ESTADOS_LABELS.get(solicitud["estado"], solicitud["estado"]),

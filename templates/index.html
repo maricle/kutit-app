@@ -251,7 +251,7 @@
     background:var(--blanco);
   }
   table.cortes tbody tr:nth-child(even) td{background:#fbfbfb;}
-  table.cortes td.col-desc input{text-align:left;min-width:150px;}
+  table.cortes td.col-desc input{text-align:left;min-width:120px;}
   table.cortes td input[type=text],table.cortes td input[type=number]{
     width:100%;min-width:60px;border:1px solid var(--gris-borde);border-radius:4px;
     padding:8px 6px;font-size:13px;text-align:center;background:var(--blanco);
@@ -269,7 +269,8 @@
     color:var(--texto);
   }
   .btn-cantos.con-canto{border-color:var(--amarillo);background:#fffbe8;}
-  .fila-acciones{display:flex;gap:6px;justify-content:center;}
+  .fila-acciones{display:flex;flex-direction:column;gap:4px;align-items:stretch;}
+  .fila-acciones .btn-texto{min-height:26px;padding:0 8px;font-size:12px;}
   .btn-icono{
     border:1px solid var(--gris-borde);
     background:var(--blanco);
@@ -359,7 +360,7 @@
     position:fixed;inset:0;
     background:rgba(17,17,17,.55);
     align-items:center;justify-content:center;
-    z-index:50;
+    z-index:1700;
     padding:20px;
   }
   .modal-overlay.abierto{display:flex;}
@@ -496,6 +497,208 @@
   .ver-pedido-btn:hover{background:#e6bd00;}
   .volver-clever-final{display:block;text-align:center;font-size:13px;color:var(--texto);margin-top:16px;text-decoration:underline;}
 
+  /* ---------- paso 2: piezas y despiece en la misma pantalla ---------- */
+  .wrap.wrap-ancho{max-width:1240px;}
+  .add-btn-principal{border-style:solid;border-color:var(--amarillo);background:#fffbe8;font-size:15px;padding:14px;}
+  .add-btn-principal:hover{background:#fff4c2;}
+  .cargar-otras{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .cargar-otras .add-btn{font-size:13px;}
+  .piezas-pendientes{margin:12px 0 0;font-size:13px;color:#8a5a00;background:#fff6d6;border-radius:var(--radius);padding:10px 12px;}
+  input.falta{border-color:#e0a800;background:#fffaf0;}
+  table.cortes td input.falta{border-color:#e0a800;background:#fffaf0;}
+
+  /* La mesa: fondo negro como la cama de la máquina; las placas se leen
+     blancas encima. Es el único bloque oscuro de la pantalla. */
+  .mesa{
+    --mesa-pad:18px;
+    background:var(--negro);color:var(--blanco);border-radius:var(--radius);
+    padding:18px var(--mesa-pad) 20px;position:relative;
+  }
+  .mesa-progreso{position:absolute;left:0;right:0;top:0;height:3px;overflow:hidden;border-radius:var(--radius) var(--radius) 0 0;}
+  .mesa.calculando .mesa-progreso::after{
+    content:"";position:absolute;top:0;bottom:0;left:0;width:34%;background:var(--amarillo);
+    animation:recorrido-cabezal 1s ease-in-out infinite alternate;
+  }
+  @keyframes recorrido-cabezal{from{transform:translateX(0);}to{transform:translateX(194%);}}
+  .mesa-cabecera{display:flex;align-items:baseline;gap:10px;margin-bottom:12px;}
+  .mesa-titulo{margin:0;font-size:15px;font-weight:700;color:var(--amarillo);}
+  .mesa-estado{flex:1;text-align:right;font-size:12.5px;color:#a8a8a8;}
+  .mesa-cerrar{
+    display:none;flex:0 0 auto;width:44px;height:44px;margin:-10px -8px 0 0;border:0;background:none;
+    color:var(--blanco);font-size:20px;cursor:pointer;border-radius:var(--radius);
+  }
+  .mesa-numeros, .mesa-contenido{transition:opacity .2s;}
+  .mesa.calculando .mesa-numeros, .mesa.calculando .mesa-contenido{opacity:.4;}
+  .mesa-placas{margin:0;font-family:Montserrat,sans-serif;font-size:25px;font-weight:800;line-height:1.15;}
+  .mesa-material{margin:4px 0 0;font-size:13px;color:#bdbdbd;line-height:1.45;}
+  .mesa-datos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 16px;padding:12px 0 0;border-top:1px solid rgba(255,255,255,.16);}
+  .mesa-datos div{margin:0;}
+  .mesa-datos dt{font-size:12px;color:#a8a8a8;}
+  .mesa-datos dd{margin:2px 0 0;font-family:Montserrat,sans-serif;font-weight:700;font-size:16px;}
+  .placa-vacia{
+    width:100%;border:1.5px dashed rgba(255,255,255,.35);border-radius:3px;
+    display:flex;align-items:center;justify-content:center;
+    font-size:12.5px;color:#9a9a9a;background:rgba(255,255,255,.03);
+  }
+  .mesa-vacia-texto{font-size:14px;line-height:1.5;color:#d6d6d6;margin:14px 0 0;}
+  .mesa .material-seccion{margin-bottom:20px;}
+  .mesa .material-seccion-titulo{color:var(--blanco);font-size:14px;}
+  .mesa .material-seccion-sub{color:#a8a8a8;}
+  .mesa .placas-grid{grid-template-columns:1fr;gap:18px;}
+  .mesa .placa-card{background:none;border:0;padding:0;}
+  .mesa .placa-card-titulo{color:var(--blanco);font-size:13px;}
+  .mesa .placa-card-material{color:#a8a8a8;margin-bottom:8px;}
+  .mesa .placa-svg-wrap{border:0;border-radius:2px;background:var(--blanco);}
+  .mesa .placa-info{color:#bdbdbd;}
+  .mesa .placa-info b{color:var(--blanco);}
+  .mesa .placa-acciones button{background:none;color:var(--blanco);border-color:rgba(255,255,255,.28);}
+  .mesa .placa-acciones button:hover{background:rgba(255,255,255,.08);border-color:var(--amarillo);}
+  .mesa .aviso-info{background:rgba(251,203,0,.1);border-color:rgba(251,203,0,.45);color:#f1e3a6;}
+  .mesa .aviso-info button{
+    margin-top:10px;background:var(--amarillo);color:var(--negro);border:0;border-radius:4px;
+    padding:9px 14px;font-weight:700;font-family:Montserrat,sans-serif;cursor:pointer;
+  }
+  .mesa :focus-visible, .barra-celular :focus-visible{outline:2px solid var(--amarillo);outline-offset:2px;}
+  .mesa .placa-zoom-hint{display:none;}
+  .mesa-pie{
+    position:sticky;bottom:0;margin:18px calc(-1 * var(--mesa-pad)) 0;padding:12px var(--mesa-pad);
+    background:var(--negro);border-top:1px solid rgba(255,255,255,.12);
+  }
+  .wizard-nav .btn-volver{flex:0 1 auto;width:auto;padding:12px 18px;font-size:13.5px;}
+  .pieza-card input::placeholder, table.cortes td input::placeholder{font-weight:400;color:#b3b3b3;}
+  @media (max-width:760px){
+    body.con-barra .pantalla-titulo, body.con-barra .pantalla-subtitulo{display:none;}
+    body.con-barra .wizard-steps{margin-bottom:14px;}
+    [data-paso-contenido="2"] .cortes-col > .card{padding:14px 12px;}
+    #ayudaMaterialPieza{display:none;}
+  }
+
+  /* Escritorio ancho: piezas a la izquierda, mesa fija a la derecha. */
+  @media (min-width:1100px){
+    .cortes-layout{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;align-items:start;}
+    .mesa{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;}
+    .barra-celular{display:none;}
+  }
+
+  /* Celular y tablet: la mesa se abre a pantalla completa desde la barra. */
+  .barra-celular{display:none;}
+  @media (max-width:1099.98px){
+    .mesa{
+      position:fixed;inset:0;z-index:1000;border-radius:0;overflow-y:auto;overscroll-behavior:contain;
+      --mesa-pad:16px;
+      padding:14px var(--mesa-pad) env(safe-area-inset-bottom);
+      transform:translateY(100%);visibility:hidden;
+      transition:transform .28s ease, visibility 0s linear .28s;
+    }
+    .mesa.abierta{transform:none;visibility:visible;transition:transform .28s ease;}
+    .mesa-cerrar{display:block;}
+    .mesa .placas-grid{
+      display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;
+      margin:0 -16px;padding:0 16px 6px;scrollbar-width:none;
+    }
+    .mesa .placas-grid::-webkit-scrollbar{display:none;}
+    .mesa .placa-card{flex:0 0 88%;scroll-snap-align:center;}
+    .mesa .placas-grid > .placa-card:only-child{flex-basis:100%;}
+    body.con-barra .wrap{padding-bottom:112px;}
+    body.mesa-abierta{overflow:hidden;}
+    .barra-celular{
+      display:flex;align-items:center;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:900;
+      background:var(--negro);padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+    }
+    .barra-celular::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;}
+    .barra-celular.calculando::before{background:linear-gradient(90deg,var(--amarillo) 0 34%,transparent 34%);background-size:300% 100%;animation:recorrido-barra 1s ease-in-out infinite alternate;}
+    @keyframes recorrido-barra{from{background-position:100% 0;}to{background-position:0 0;}}
+    .barra-resumen{
+      flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:52px;padding:2px;
+      background:none;border:0;color:var(--blanco);text-align:left;cursor:pointer;border-radius:var(--radius);
+    }
+    .barra-resumen img{height:46px;width:auto;max-width:76px;border-radius:2px;background:var(--blanco);flex:0 0 auto;}
+    .barra-texto{display:flex;flex-direction:column;min-width:0;font-family:Montserrat,sans-serif;font-weight:800;font-size:16px;line-height:1.2;}
+    .barra-texto small{font-family:"Open Sans",sans-serif;font-weight:400;font-size:12.5px;color:#bdbdbd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .barra-precio{width:auto;flex:0 0 auto;padding:14px 20px;}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .mesa.calculando .mesa-progreso::after{animation:none;width:100%;opacity:.7;}
+    .barra-celular.calculando::before{animation:none;background:var(--amarillo);opacity:.7;}
+    .mesa{transition:none !important;}
+  }
+
+  /* Tarjeta de pieza en el celular: primero las medidas, que es lo que más se carga. */
+  .pieza-card{padding:12px 14px 14px;margin-bottom:12px;}
+  .pieza-card-header{display:flex;align-items:center;gap:6px;margin:0 0 10px;padding:0;border-bottom:0;}
+  .pieza-card-header .pieza-num{flex:1;}
+  .pieza-card-header .btn-icono{width:40px;height:40px;font-size:16px;}
+  .pieza-card .medidas-grid label, .pieza-card .fila-cant-desc label, .pieza-card .field label{font-weight:400;font-size:12.5px;color:#666;margin-bottom:4px;}
+  .pieza-card .medidas-grid input{font-size:19px;font-weight:700;text-align:center;padding:12px 8px;}
+  .fila-cant-desc{display:grid;grid-template-columns:128px minmax(0,1fr);gap:10px;margin-top:10px;}
+  .pieza-card .stepper{gap:4px;}
+  .pieza-card .stepper button{width:40px;height:46px;flex:0 0 40px;}
+  .pieza-card .stepper input{min-width:0;padding:11px 2px;}
+  .pieza-card .field{margin:10px 0 0;}
+  .cantos-fila{display:flex;align-items:center;gap:6px;margin-top:12px;}
+  .cantos-fila .cantos-label{font-size:12.5px;color:#666;margin-right:2px;}
+  .chip-canto{
+    min-width:44px;height:42px;padding:0 6px;border:1px solid var(--gris-borde);border-radius:4px;
+    background:var(--blanco);color:var(--texto);font-family:Montserrat,sans-serif;font-weight:700;font-size:13px;cursor:pointer;
+  }
+  .chip-canto[aria-pressed="true"]{background:var(--amarillo);border-color:#c9a200;color:var(--negro);}
+  .mini-pieza{margin-left:auto;flex:0 0 auto;width:64px;height:44px;}
+  .mini-pieza rect.cuerpo{fill:#f3efe6;stroke:#8a8a8a;stroke-width:1;}
+  .mini-pieza line{stroke:transparent;stroke-width:3.5;stroke-linecap:round;}
+  .mini-pieza line.activo{stroke:#e0a800;}
+
+  /* ---------- cantos con dibujo (celular) ---------- */
+  .cantos-bloque{margin-top:14px;padding-top:12px;border-top:1px dashed var(--gris-borde);}
+  .cantos-bloque .cantos-label{display:block;font-size:12.5px;color:#666;margin-bottom:6px;}
+  .cantos-bloque .canto-diagrama{max-width:240px;}
+  .cantos-rapidos{display:flex;gap:8px;justify-content:center;margin-top:8px;flex-wrap:wrap;}
+  .cantos-rapidos button{min-height:40px;padding:0 14px;border:1px solid var(--gris-borde);border-radius:4px;background:var(--blanco);
+    font-family:Montserrat,sans-serif;font-weight:700;font-size:13px;color:var(--texto);cursor:pointer;}
+  .cantos-rapidos button[aria-pressed="true"]{background:var(--amarillo);border-color:#c9a200;color:var(--negro);}
+  .canto-resumen{text-align:center;font-size:12.5px;color:#555;margin-top:4px;}
+
+  /* ---------- medidas: equivalencia en centímetros ---------- */
+  .medida-cm{display:block;min-height:16px;font-size:12px;color:#666;margin-top:3px;text-align:center;}
+  table.cortes .medida-cm{font-size:11px;margin-top:2px;}
+  .medida-cm.chica{color:#8a5a00;font-weight:600;}
+
+  /* ---------- botones con palabras: Copiar / Borrar ---------- */
+  .btn-texto{border:1px solid var(--gris-borde);background:var(--blanco);border-radius:4px;min-height:30px;padding:0 9px;
+    cursor:pointer;font-family:Montserrat,sans-serif;font-size:12.5px;font-weight:700;color:var(--texto);white-space:nowrap;}
+  .btn-texto:hover{background:var(--gris);}
+  .btn-texto.borrar{color:var(--rojo);}
+  .btn-texto:disabled{opacity:.35;cursor:not-allowed;}
+  .pieza-card-header .btn-texto{min-height:40px;padding:0 12px;font-size:13.5px;}
+  .otro-material{background:none;border:0;padding:6px 0;margin-top:8px;color:var(--texto);font-size:13px;text-decoration:underline;cursor:pointer;}
+  .opcional{font-weight:400;color:#888;}
+  .campo-trabajo{margin:0 0 14px;}
+  .campo-trabajo input{max-width:420px;}
+
+  /* ---------- aviso "Borraste… Deshacer" ---------- */
+  .aviso-deshacer{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;z-index:1600;display:flex;align-items:center;gap:14px;
+    background:var(--negro);color:#fff;padding:10px 12px 10px 16px;border-radius:8px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.3);max-width:calc(100% - 24px);}
+  .aviso-deshacer button{background:var(--amarillo);color:var(--negro);border:0;border-radius:4px;min-height:38px;padding:0 14px;font-family:Montserrat,sans-serif;font-weight:800;cursor:pointer;}
+  body.con-barra .aviso-deshacer{bottom:calc(96px + env(safe-area-inset-bottom));}
+
+  /* ---------- ayuda por WhatsApp, siempre a mano ---------- */
+  .ayuda-flotante{position:fixed;left:14px;bottom:16px;z-index:950;display:flex;align-items:center;gap:8px;
+    background:#25D366;color:#fff;text-decoration:none;font-family:Montserrat,sans-serif;font-weight:700;font-size:14px;
+    padding:10px 14px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25);}
+  .ayuda-flotante:hover{filter:brightness(.95);}
+  .ayuda-flotante:focus-visible{outline:3px solid var(--negro);outline-offset:2px;}
+  body.con-barra .ayuda-flotante{bottom:calc(96px + env(safe-area-inset-bottom));}
+  /* En la computadora, en el paso de las piezas la ayuda va debajo de "Ver precio" (flotando taparía la tabla). */
+  .ayuda-mesa{display:block;text-align:center;margin-top:10px;font-size:13px;color:#ddd;}
+  .ayuda-mesa a{color:var(--amarillo);font-weight:700;}
+  @media (min-width:1100px){ body.con-barra .ayuda-flotante{display:none;} }
+  @media (max-width:1099.98px){ .ayuda-mesa{display:none;} }
+  @media (max-width:760px){ body.con-barra .ayuda-flotante{padding:10px 12px;} body.con-barra .ayuda-flotante .ayuda-texto{display:none;} }
+
+  /* ---------- pedido recuperado ---------- */
+  .aviso-recuperado{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;background:#fffbe8;border:1px solid #e0c040;
+    border-radius:var(--radius);padding:10px 14px;margin-bottom:14px;font-size:14px;}
+  .aviso-recuperado button{background:none;border:0;padding:0;text-decoration:underline;font-weight:700;cursor:pointer;color:var(--texto);font-size:14px;}
+
   /* ---------- misc ---------- */
   .msg{margin-top:14px;padding:12px 14px;border-radius:var(--radius);font-size:13.5px;font-weight:600;display:none;}
   .msg.ok{display:block;background:#e7f9e7;border:1px solid #2e7d32;color:#1b5e20;}
@@ -527,12 +730,16 @@
 
     <div class="wizard-steps" id="wizardSteps">
       <div class="wizard-step" data-step="1"><span class="wizard-step-num">1</span> Tus datos</div>
-      <div class="wizard-step" data-step="2"><span class="wizard-step-num">2</span> Tus cortes</div>
-      <div class="wizard-step" data-step="3"><span class="wizard-step-num">3</span> Distribución</div>
-      <div class="wizard-step" data-step="4"><span class="wizard-step-num">4</span> Tu presupuesto</div>
+      <div class="wizard-step" data-step="2"><span class="wizard-step-num">2</span> Tus piezas</div>
+      <div class="wizard-step" data-step="3"><span class="wizard-step-num">3</span> Precio</div>
     </div>
 
     <input type="text" class="hp-field" id="hpField" autocomplete="off" tabindex="-1" aria-hidden="true">
+
+    <div class="aviso-recuperado" id="avisoRecuperado" role="status" hidden>
+      <span>Recuperamos lo que estabas cargando.</span>
+      <button type="button" id="btnEmpezarDeCero">Empezar de cero</button>
+    </div>
 
     <!-- ============ PASO 1 — TUS DATOS ============ -->
     <div data-paso-contenido="1">
@@ -590,11 +797,17 @@
       </div>
     </div>
 
-    <!-- ============ PASO 2 — TUS CORTES ============ -->
+    <!-- ============ PASO 2 — CORTES Y DESPIECE ============ -->
     <div data-paso-contenido="2" hidden>
+     <div class="cortes-layout">
+      <div class="cortes-col">
       <div class="card">
-        <h2>Agregá las piezas que necesitás</h2>
-        <p class="ayuda">Ingresá las medidas de cada pieza en milímetros. Si necesitás canto, marcá los lados correspondientes.<span id="ayudaMaterialPieza"> Si una pieza va en otro material (por ejemplo el fondo), elegilo en "Material".</span></p>
+        <h2>Tus piezas</h2>
+        <div class="field campo-trabajo">
+          <label for="tituloTrabajo">¿Qué estás haciendo? <span class="opcional">(opcional)</span></label>
+          <input type="text" id="tituloTrabajo" maxlength="80" autocomplete="off" placeholder="Ej.: Placard del dormitorio">
+        </div>
+        <p class="ayuda">Medidas en milímetros (1 cm = 10 mm). Mientras cargás, te mostramos cómo entran las piezas en las placas.<span id="ayudaMaterialPieza"> Si una pieza va en otro material (por ejemplo el fondo), elegilo en "Material".</span></p>
 
         <!-- tabla desktop -->
         <div class="piezas-desktop" id="piezasDesktop">
@@ -602,7 +815,7 @@
             <table class="cortes">
               <thead>
                 <tr>
-                  <th class="col-desc">Descripción</th>
+                  <th class="col-desc">Qué pieza es</th>
                   <th>Cantidad</th>
                   <th>Largo (mm)</th>
                   <th>Ancho (mm)</th>
@@ -614,44 +827,62 @@
               <tbody id="cortesBodyDesktop"></tbody>
             </table>
           </div>
-          <p class="ayuda-paste">Podés copiar varias filas de Excel (Descripción, Cantidad, Largo, Ancho) y pegarlas en cualquier celda.</p>
+          <p class="ayuda-paste">Podés copiar varias filas de Excel (qué pieza es, cantidad, largo, ancho) y pegarlas en cualquier celda.</p>
         </div>
 
         <!-- tarjetas mobile -->
         <div class="piezas-mobile" id="cortesMobile"></div>
 
-        <button type="button" class="add-btn" id="addPiezaBtn">+ Agregar pieza</button>
-        <button type="button" class="add-btn" id="btnCargarFoto">📷 Cargar piezas desde una foto</button>
+        <button type="button" class="add-btn add-btn-principal" id="addPiezaBtn">+ Agregar pieza</button>
+        <div class="cargar-otras">
+          <button type="button" class="add-btn" id="btnCargarFoto">📷 Cargar desde una foto</button>
+          <button type="button" class="add-btn" id="btnPegarListado">📋 Pegar un listado</button>
+        </div>
         <input type="file" id="fotoInput" accept="image/*" hidden>
-        <button type="button" class="add-btn" id="btnPegarListado">📋 Pegar un listado</button>
         <div class="pegar-listado" id="pegarListado" hidden>
           <textarea id="textoListado" placeholder="Pegá tu listado, una pieza por línea. Por ejemplo:&#10;2 laterales 700x550&#10;Estante 800 x 500 x3&#10;Fondo 1200x800&#10;&#10;También sirve copiado de Excel (Descripción, Cantidad, Largo, Ancho)."></textarea>
           <button type="button" class="btn-full" id="btnAgregarListado" style="margin-top:8px;">Agregar piezas del listado</button>
         </div>
-
-        <div class="resumen-linea" id="resumenPaso2" style="margin-top:16px;"></div>
+        <p class="piezas-pendientes" id="piezasPendientes" hidden></p>
       </div>
 
       <div class="msg" id="msgPaso2"></div>
       <div class="wizard-nav">
-        <button type="button" class="btn-secundario" data-atras="1">← Atrás</button>
-        <button type="button" class="btn-full" id="btnCalcularPlacas">Calcular placas →</button>
+        <button type="button" class="btn-secundario btn-volver" data-atras="1">← Cambiar mis datos o el material</button>
+      </div>
+      </div>
+
+      <!-- La mesa: el despiece en vivo. En el celular se abre desde la barra de abajo. -->
+      <aside class="mesa" id="mesa" aria-labelledby="mesaTitulo">
+        <div class="mesa-progreso" aria-hidden="true"></div>
+        <div class="mesa-cabecera">
+          <h2 class="mesa-titulo" id="mesaTitulo">Cómo se cortan tus placas</h2>
+          <div class="mesa-estado" id="mesaEstado" role="status" aria-live="polite"></div>
+          <button type="button" class="mesa-cerrar" id="mesaCerrar" aria-label="Cerrar">✕</button>
+        </div>
+        <div class="mesa-numeros" id="mesaNumeros"></div>
+        <div class="mesa-contenido" id="distribucionContenido"></div>
+        <div class="mesa-pie">
+          <button type="button" class="btn-full" id="btnVerPrecio">Ver precio</button>
+          {% if whatsapp_number %}<span class="ayuda-mesa">¿Dudas? <a target="_blank" rel="noopener"
+            href="https://wa.me/{{ whatsapp_number }}?text={{ 'Hola, necesito ayuda para cargar mi pedido de corte.' | urlencode }}">Escribinos por WhatsApp</a></span>{% endif %}
+        </div>
+      </aside>
+     </div>
+
+      <!-- Celular: el despiece siempre a mano. -->
+      <div class="barra-celular" id="barraCelular">
+        <button type="button" class="barra-resumen" id="barraResumen" aria-controls="mesa" aria-expanded="false">
+          <img id="barraMiniatura" alt="" hidden>
+          <span class="barra-texto" id="barraTexto">Tus placas<small>Cargá la primera pieza</small></span>
+        </button>
+        <button type="button" class="btn-full barra-precio" id="btnVerPrecioCelular">Ver precio</button>
       </div>
     </div>
 
-    <!-- ============ PASO 3 — DISTRIBUCIÓN ============ -->
+    <!-- ============ PASO 3 — TU PRESUPUESTO ============ -->
     <div data-paso-contenido="3" hidden>
-      <div id="distribucionContenido"></div>
-      <div class="msg" id="msgPaso3"></div>
-      <div class="wizard-nav">
-        <button type="button" class="btn-secundario" data-atras="2">← Modificar piezas</button>
-        <button type="button" class="btn-full" id="btnConfirmarDistribucion">Confirmar distribución y ver precio →</button>
-      </div>
-    </div>
-
-    <!-- ============ PASO 4 — TU PRESUPUESTO ============ -->
-    <div data-paso-contenido="4" hidden>
-      <div class="pantalla-titulo" style="font-size:19px;">Tu presupuesto</div>
+      <div class="pantalla-titulo" style="font-size:19px;">Tu precio</div>
       <div class="pantalla-subtitulo">Este es el precio estimado de tu pedido.</div>
 
       <div id="presupuestoContenido"></div>
@@ -700,11 +931,27 @@
 <!-- ============ MODAL DE CANTOS (desktop) ============ -->
 <div class="modal-overlay" id="cantoModal">
   <div class="modal-caja">
-    <h3>Seleccioná los lados con canto</h3>
-    <p id="cantoModalAyuda">Tocá cada lado de la pieza para activar o desactivar el canto.</p>
+    <h3>¿Qué lados llevan canto?</h3>
+    <p id="cantoModalAyuda">Tocá los lados de la pieza que llevan canto: se pintan de amarillo.</p>
     <div id="cantoModalDiagrama"></div>
+    <div class="cantos-rapidos" id="cantoModalRapidos">
+      <button type="button" data-cantos="ninguno">Sin canto</button>
+      <button type="button" data-cantos="todos">Todos los lados</button>
+    </div>
     <button type="button" class="btn-full" style="margin-top:16px;" id="cantoModalListo">Listo</button>
   </div>
+</div>
+
+{% if whatsapp_number %}
+<a class="ayuda-flotante" id="ayudaWhatsapp" target="_blank" rel="noopener"
+   href="https://wa.me/{{ whatsapp_number }}?text={{ 'Hola, necesito ayuda para cargar mi pedido de corte.' | urlencode }}">
+  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.2-.3-.3-.5-.4z"/></svg>
+  <span class="ayuda-texto">¿Te ayudamos?</span>
+</a>
+{% endif %}
+<div class="aviso-deshacer" id="avisoDeshacer" role="status" hidden>
+  <span id="avisoDeshacerTexto"></span>
+  <button type="button" id="btnDeshacer">Deshacer</button>
 </div>
 
 {% include "_analizando_foto.html" %}
@@ -718,22 +965,25 @@
 
   // ---------------------------------------------------------------- estado
   let pasoActual = 1;
-  const TOTAL_PASOS = 4;
+  const TOTAL_PASOS = 3;
   let conMaterial = null; // 'si' | 'no'
   let materiales = [];
   const precios = {corte:null, canto:null};
   let piezas = [];
   // Una entrada por material del pedido: {clave, nombre, precio, cortes,
-  // resultado (POST /distribucion) | null, aviso}. Ver calcularDistribucion.
+  // resultado (POST /distribucion) | null, aviso}. Ver calcularAhora.
   let distribuciones = [];
   let pedidoConfirmado = null;
 
   // materialClave: '' = usa el material principal (paso 1); si no, la clave
   // de otro material (ver claveMaterial) — ej. el fondo de 5.5 mm.
+  // Las medidas arrancan vacías: la pieza entra en el despiece recién cuando
+  // tiene largo y ancho (ver piezaCompleta).
   function nuevaPieza(){
-    return {descripcion:'', cantidad:1, alto:2750, ancho:1830, canto_1:false, canto_2:false, canto_3:false, canto_4:false, rotar:true, materialClave:''};
+    return {descripcion:'', cantidad:1, alto:'', ancho:'', canto_1:false, canto_2:false, canto_3:false, canto_4:false, rotar:true, materialClave:''};
   }
   piezas.push(nuevaPieza());
+  const esCelular = window.matchMedia('(max-width:760px)');
 
   // ---------------------------------------------------------------- navegación
   const wizardStepEls = Array.from(document.querySelectorAll('.wizard-step'));
@@ -741,6 +991,9 @@
 
   function mostrarPaso(n){
     pasoActual = n;
+    if (n !== 2) cerrarMesa();
+    document.querySelector('.wrap').classList.toggle('wrap-ancho', n === 2);
+    document.body.classList.toggle('con-barra', n === 2);
     pasoContenidoEls.forEach(el => { el.hidden = Number(el.dataset.pasoContenido) !== n; });
     wizardStepEls.forEach(el => {
       const num = Number(el.dataset.step);
@@ -748,6 +1001,12 @@
       el.classList.toggle('completado', num < n);
     });
     window.scrollTo({top:0, behavior:'smooth'});
+    guardarBorrador();
+    if (n === 2){
+      // Al volver del paso 1 puede haber cambiado el material: se recalcula ya.
+      if (!distribuciones.length) renderDistribucion();
+      calcularAhora();
+    }
   }
 
   document.querySelectorAll('[data-atras]').forEach(btn => {
@@ -767,7 +1026,8 @@
   const materialSelect = document.getElementById('material');
   const tipoCorte = document.getElementById('tipoCorte');
   const nombreCorte = () => tipoCorte.selectedOptions[0].textContent;
-  tipoCorte.addEventListener('change', () => { distribuciones = []; });
+  // Cambiar la máquina cambia cómo se cortan las placas y el precio.
+  tipoCorte.addEventListener('change', () => { distribuciones = []; guardarBorrador(); });
   const materialLabel = document.getElementById('materialLabel');
   const materialAyudaPropia = document.getElementById('materialAyudaPropia');
 
@@ -797,6 +1057,12 @@
       });
       const defecto = materialPorDefecto();
       if (defecto) materialSelect.value = claveMaterial(defecto);
+      // Pedido recuperado: su material y, si ya estaba cargando piezas, al paso 2.
+      if (borradorPendiente){
+        const b = borradorPendiente; borradorPendiente = null;
+        if (b.material && materialPorClave(b.material)) materialSelect.value = b.material;
+        if (b.paso >= 2 && b.contacto && b.telefono){ renderPiezas(); mostrarPaso(2); return; }
+      }
       if (pasoActual === 2) renderPiezas();
     })
     .catch(() => {});
@@ -848,7 +1114,6 @@
   // ---------------------------------------------------------------- paso 2: piezas
   const cortesBodyDesktop = document.getElementById('cortesBodyDesktop');
   const cortesMobile = document.getElementById('cortesMobile');
-  const resumenPaso2 = document.getElementById('resumenPaso2');
 
   // Mismo criterio que el optimizador y el panel interno (L1/L2/A1/A2):
   // canto_1/canto_2 van sobre los lados que miden el largo, canto_3/canto_4
@@ -857,6 +1122,28 @@
 
   function nombresCantos(p){
     return Object.keys(ETIQUETAS_LADO).filter(k => p[k]).map(k => ETIQUETAS_LADO[k]);
+  }
+
+  // Los cantos en palabras, sin códigos: "Sin canto", "Todos los lados",
+  // "2 largos", "1 largo y 1 ancho"...
+  function describirCantos(p){
+    const largos = (p.canto_1 ? 1 : 0) + (p.canto_2 ? 1 : 0);
+    const anchos = (p.canto_3 ? 1 : 0) + (p.canto_4 ? 1 : 0);
+    if (!largos && !anchos) return 'Sin canto';
+    if (largos === 2 && anchos === 2) return 'Todos los lados';
+    const partes = [];
+    if (largos) partes.push(plural(largos, 'largo'));
+    if (anchos) partes.push(plural(anchos, 'ancho'));
+    return partes.join(' y ');
+  }
+  function ponerCantos(p, todos){
+    ['canto_1', 'canto_2', 'canto_3', 'canto_4'].forEach(k => { p[k] = !!todos; });
+  }
+  function marcarRapidos(cont, p){
+    const n = contarCantos(p);
+    cont.querySelectorAll('[data-cantos]').forEach(b => {
+      b.setAttribute('aria-pressed', (b.dataset.cantos === 'ninguno' ? n === 0 : n === 4) ? 'true' : 'false');
+    });
   }
 
   // Dibuja la pieza con su forma real (proporción largo × ancho, el largo
@@ -903,22 +1190,23 @@
     if (h < 22 || w < 70) medidaTxt.setAttribute('font-size', '9');
     svg.appendChild(medidaTxt);
 
+    // Cada lado muestra solo su medida, sin códigos (L1, A2...).
     const mm = (v) => v ? `${v} mm` : '';
     const lados = [
-      // L2 arriba, L1 abajo (miden el largo); A1 izquierda, A2 derecha (miden el ancho)
+      // Arriba y abajo miden el largo; izquierda y derecha, el ancho.
       {campo:'canto_2', banda:{x:x0, y:y0 - BANDA, width:w, height:BANDA},
-       texto:{x:x0 + w / 2, y:y0 - BANDA - ETIQ / 2}, rot:0, etiqueta:`L2 · ${mm(largo)}`},
+       texto:{x:x0 + w / 2, y:y0 - BANDA - ETIQ / 2}, rot:0, etiqueta: mm(largo) || 'largo', nombre:'largo de arriba'},
       {campo:'canto_1', banda:{x:x0, y:y0 + h, width:w, height:BANDA},
-       texto:{x:x0 + w / 2, y:y0 + h + BANDA + ETIQ / 2}, rot:0, etiqueta:`L1 · ${mm(largo)}`},
+       texto:{x:x0 + w / 2, y:y0 + h + BANDA + ETIQ / 2}, rot:0, etiqueta: mm(largo) || 'largo', nombre:'largo de abajo'},
       {campo:'canto_3', banda:{x:x0 - BANDA, y:y0, width:BANDA, height:h},
-       texto:{x:x0 - BANDA - ETIQ / 2, y:y0 + h / 2}, rot:-90, etiqueta:`A1 · ${mm(ancho)}`},
+       texto:{x:x0 - BANDA - ETIQ / 2, y:y0 + h / 2}, rot:-90, etiqueta: mm(ancho) || 'ancho', nombre:'ancho de la izquierda'},
       {campo:'canto_4', banda:{x:x0 + w, y:y0, width:BANDA, height:h},
-       texto:{x:x0 + w + BANDA + ETIQ / 2, y:y0 + h / 2}, rot:90, etiqueta:`A2 · ${mm(ancho)}`},
+       texto:{x:x0 + w + BANDA + ETIQ / 2, y:y0 + h / 2}, rot:90, etiqueta: mm(ancho) || 'ancho', nombre:'ancho de la derecha'},
     ];
     lados.forEach(l => {
       const g = el('g', {'data-campo': l.campo, tabindex: 0, role: 'button'}, 'canto-lado' + (pieza[l.campo] ? ' activo' : ''));
       g.setAttribute('aria-pressed', pieza[l.campo] ? 'true' : 'false');
-      g.setAttribute('aria-label', `Canto ${l.etiqueta}`);
+      g.setAttribute('aria-label', `Canto en el ${l.nombre}${mm(l.campo === 'canto_1' || l.campo === 'canto_2' ? largo : ancho) ? ` (${l.etiqueta})` : ''}`);
       // Zona de toque más grande que la franja visible (incluye el texto).
       const b = l.banda;
       const hit = l.rot === 0
@@ -954,8 +1242,7 @@
   }
 
   function textoBotonCantos(p){
-    const lados = nombresCantos(p);
-    return lados.length ? lados.join(' · ') : 'Seleccionar';
+    return describirCantos(p);
   }
 
   // ----- modal de cantos (desktop) -----
@@ -966,10 +1253,20 @@
   function abrirModalCantos(pieza, onCerrar){
     piezaEnModal = pieza;
     document.getElementById('cantoModalAyuda').textContent = (pieza.alto && pieza.ancho)
-      ? `Pieza de ${pieza.alto} × ${pieza.ancho} mm. Tocá cada lado para activar o desactivar el canto: L = lados de ${pieza.alto} mm, A = lados de ${pieza.ancho} mm.`
-      : 'Tocá cada lado de la pieza para activar o desactivar el canto.';
-    cantoModalDiagrama.innerHTML = '';
-    cantoModalDiagrama.appendChild(crearDiagramaCanto(pieza, () => {}));
+      ? `Pieza de ${pieza.alto} × ${pieza.ancho} mm. Tocá los lados que llevan canto: se pintan de amarillo.`
+      : 'Tocá los lados de la pieza que llevan canto: se pintan de amarillo.';
+    const rapidos = document.getElementById('cantoModalRapidos');
+    const dibujar = () => {
+      cantoModalDiagrama.replaceChildren(crearDiagramaCanto(pieza, () => marcarRapidos(rapidos, pieza)));
+      marcarRapidos(rapidos, pieza);
+    };
+    rapidos.onclick = (e) => {
+      const b = e.target.closest('[data-cantos]');
+      if (!b) return;
+      ponerCantos(pieza, b.dataset.cantos === 'todos');
+      dibujar();
+    };
+    dibujar();
     cantoModal.classList.add('abierto');
     cantoModal._onCerrar = onCerrar;
   }
@@ -1010,6 +1307,85 @@
     return sel;
   }
 
+  // "720 mm = 72 cm": así quien piensa en centímetros ve enseguida si se
+  // equivocó (si escribe 72 pensando en cm, lee "7,2 cm").
+  function textoCm(mm){
+    const v = Number(mm);
+    if (!(v > 0)) return '';
+    return `= ${formatoNumero.format(v / 10)} cm`;
+  }
+  function actualizarCm(el, mm){
+    el.textContent = textoCm(mm);
+    el.classList.toggle('chica', Number(mm) > 0 && Number(mm) < 50);
+    if (Number(mm) > 0 && Number(mm) < 50) el.textContent += ' — ¿seguro? Es muy chica';
+  }
+
+  // Largo o ancho de una pieza (mm). Vacío hasta que el cliente lo escribe.
+  // input.ayudaCm es el texto "= 72 cm" que va debajo.
+  function crearInputMedida(p, campo, i, nombre, alCambiar){
+    const input = document.createElement('input');
+    input.type = 'number'; input.min = 0; input.inputMode = 'decimal';
+    input.placeholder = 'mm';
+    input.value = p[campo] || '';
+    input.dataset.medida = campo; input.dataset.indice = i;
+    input.setAttribute('aria-label', `${nombre} de la pieza ${i + 1} (mm)`);
+    const cm = document.createElement('small');
+    cm.className = 'medida-cm';
+    actualizarCm(cm, p[campo]);
+    input.ayudaCm = cm;
+    input.addEventListener('input', () => {
+      p[campo] = Number(input.value) || '';
+      actualizarCm(cm, p[campo]);
+      if (alCambiar) alCambiar();
+      actualizarResumenYWhatsapp();
+    });
+    return input;
+  }
+
+  // Copiar y Borrar, con palabras. Borrar se puede deshacer.
+  function crearBotonesPieza(p, i, grande){
+    const btnDup = document.createElement('button');
+    btnDup.type = 'button'; btnDup.className = 'btn-texto'; btnDup.textContent = 'Copiar';
+    btnDup.setAttribute('aria-label', `Copiar la pieza ${i + 1}`);
+    btnDup.title = 'Agrega otra pieza igual debajo';
+    btnDup.addEventListener('click', () => { piezas.splice(i + 1, 0, {...p}); renderPiezas(); enfocarPieza(i + 1); });
+    const btnDel = document.createElement('button');
+    btnDel.type = 'button'; btnDel.className = 'btn-texto borrar'; btnDel.textContent = 'Borrar';
+    btnDel.setAttribute('aria-label', `Borrar la pieza ${i + 1}`);
+    btnDel.disabled = piezas.length <= 1;
+    btnDel.addEventListener('click', () => borrarPieza(i));
+    return [btnDup, btnDel];
+  }
+
+  const avisoDeshacer = document.getElementById('avisoDeshacer');
+  let deshacerPendiente = null, temporizadorDeshacer = null;
+  function borrarPieza(i){
+    if (piezas.length <= 1) return;
+    const quitada = piezas.splice(i, 1)[0];
+    renderPiezas();
+    const nombre = quitada.descripcion && quitada.descripcion.trim() ? ` (${quitada.descripcion.trim()})` : '';
+    document.getElementById('avisoDeshacerTexto').textContent = `Borraste la pieza ${i + 1}${nombre}.`;
+    deshacerPendiente = () => { piezas.splice(Math.min(i, piezas.length), 0, quitada); renderPiezas(); enfocarPieza(i); };
+    avisoDeshacer.hidden = false;
+    clearTimeout(temporizadorDeshacer);
+    temporizadorDeshacer = setTimeout(() => { avisoDeshacer.hidden = true; deshacerPendiente = null; }, 10000);
+  }
+  document.getElementById('btnDeshacer').addEventListener('click', () => {
+    clearTimeout(temporizadorDeshacer);
+    avisoDeshacer.hidden = true;
+    if (deshacerPendiente){ const f = deshacerPendiente; deshacerPendiente = null; f(); }
+  });
+
+  function enfocarPieza(i){
+    const sel = esCelular.matches
+      ? `#cortesMobile [data-medida="alto"][data-indice="${i}"]`
+      : `#cortesBodyDesktop tr[data-indice="${i}"] td.col-desc input`;
+    const input = document.querySelector(sel);
+    if (!input) return;
+    input.focus({preventScroll: true});
+    input.scrollIntoView({block: 'center', behavior: 'smooth'});
+  }
+
   function renderPiezas(){
     const conColumnaMaterial = hayVariosMateriales();
     document.getElementById('piezasDesktop').classList.toggle('piezas-sin-material', !conColumnaMaterial);
@@ -1029,21 +1405,17 @@
 
       const tdCant = document.createElement('td');
       const inputCant = document.createElement('input');
-      inputCant.type = 'number'; inputCant.min = 1; inputCant.value = p.cantidad;
+      inputCant.type = 'number'; inputCant.min = 1; inputCant.inputMode = 'numeric'; inputCant.value = p.cantidad;
       inputCant.addEventListener('input', () => { p.cantidad = Number(inputCant.value) || 1; actualizarResumenYWhatsapp(); });
       tdCant.appendChild(inputCant);
 
       const tdAlto = document.createElement('td');
-      const inputAlto = document.createElement('input');
-      inputAlto.type = 'number'; inputAlto.min = 0; inputAlto.value = p.alto;
-      inputAlto.addEventListener('input', () => { p.alto = Number(inputAlto.value) || 0; actualizarResumenYWhatsapp(); });
-      tdAlto.appendChild(inputAlto);
+      const inputAlto = crearInputMedida(p, 'alto', i, 'Largo');
+      tdAlto.appendChild(inputAlto); tdAlto.appendChild(inputAlto.ayudaCm);
 
       const tdAncho = document.createElement('td');
-      const inputAncho = document.createElement('input');
-      inputAncho.type = 'number'; inputAncho.min = 0; inputAncho.value = p.ancho;
-      inputAncho.addEventListener('input', () => { p.ancho = Number(inputAncho.value) || 0; actualizarResumenYWhatsapp(); });
-      tdAncho.appendChild(inputAncho);
+      const inputAncho = crearInputMedida(p, 'ancho', i, 'Ancho');
+      tdAncho.appendChild(inputAncho); tdAncho.appendChild(inputAncho.ayudaCm);
 
       const tdCantos = document.createElement('td');
       const btnCantos = document.createElement('button');
@@ -1066,14 +1438,7 @@
       const tdAcciones = document.createElement('td');
       const divAcciones = document.createElement('div');
       divAcciones.className = 'fila-acciones';
-      const btnDup = document.createElement('button');
-      btnDup.type = 'button'; btnDup.className = 'btn-icono'; btnDup.title = 'Duplicar'; btnDup.textContent = '⧉';
-      btnDup.addEventListener('click', () => { piezas.splice(i + 1, 0, {...p}); renderPiezas(); });
-      const btnDel = document.createElement('button');
-      btnDel.type = 'button'; btnDel.className = 'btn-icono borrar'; btnDel.title = 'Eliminar'; btnDel.textContent = '✕';
-      btnDel.disabled = piezas.length <= 1;
-      btnDel.addEventListener('click', () => { if (piezas.length <= 1) return; piezas.splice(i, 1); renderPiezas(); });
-      divAcciones.appendChild(btnDup); divAcciones.appendChild(btnDel);
+      crearBotonesPieza(p, i).forEach(b => divAcciones.appendChild(b));
       tdAcciones.appendChild(divAcciones);
 
       tr.appendChild(tdDesc); tr.appendChild(tdCant); tr.appendChild(tdAlto);
@@ -1083,91 +1448,116 @@
     });
 
     // ---- tarjetas mobile ----
+    // Orden pensado para cargar rápido con el pulgar: medidas, cantidad,
+    // descripción y cantos. Los cantos son 4 botones grandes; el dibujo chico
+    // muestra la forma de la pieza y qué lados quedan con canto.
     cortesMobile.innerHTML = '';
     piezas.forEach((p, i) => {
       const card = document.createElement('div');
       card.className = 'pieza-card';
+      card.dataset.indice = i;
 
       const header = document.createElement('div');
       header.className = 'pieza-card-header';
-      header.textContent = `Pieza ${i + 1}`;
+      const num = document.createElement('span');
+      num.className = 'pieza-num';
+      num.textContent = `Pieza ${i + 1}`;
+      header.appendChild(num);
+      crearBotonesPieza(p, i).forEach(b => header.appendChild(b));
       card.appendChild(header);
 
-      const campoDesc = document.createElement('div');
-      campoDesc.className = 'field';
-      campoDesc.innerHTML = '<label>Descripción</label>';
-      const inputDesc = document.createElement('input');
-      inputDesc.type = 'text'; inputDesc.placeholder = 'Estante, lateral...'; inputDesc.value = p.descripcion;
-      inputDesc.addEventListener('input', () => { p.descripcion = inputDesc.value; header.textContent = `Pieza ${i + 1}`; actualizarResumenYWhatsapp(); });
-      campoDesc.appendChild(inputDesc);
-      card.appendChild(campoDesc);
+      // El dibujo de los cantos sigue la forma de la pieza: se redibuja al
+      // cambiar el largo o el ancho.
+      const cantosDibujo = document.createElement('div');
+      const cantosRapidos = document.createElement('div');
+      const redibujarMini = () => {
+        cantosDibujo.replaceChildren(crearDiagramaCanto(p, () => { marcarRapidos(cantosRapidos, p); actualizarResumenYWhatsapp(); }));
+        marcarRapidos(cantosRapidos, p);
+      };
 
-      const campoCant = document.createElement('div');
-      campoCant.className = 'field';
-      campoCant.innerHTML = '<label>Cantidad</label>';
+      const gridMedidas = document.createElement('div');
+      gridMedidas.className = 'medidas-grid';
+      [['alto', 'Largo'], ['ancho', 'Ancho']].forEach(([campo, nombre]) => {
+        const col = document.createElement('div');
+        const input = crearInputMedida(p, campo, i, nombre, redibujarMini);
+        input.id = `pieza-${i}-${campo}`;
+        input.placeholder = campo === 'alto' ? 'Ej: 720' : 'Ej: 550';
+        const label = document.createElement('label');
+        label.htmlFor = input.id; label.textContent = `${nombre} (mm)`;
+        col.appendChild(label); col.appendChild(input); col.appendChild(input.ayudaCm);
+        gridMedidas.appendChild(col);
+      });
+      card.appendChild(gridMedidas);
+
+      const fila = document.createElement('div');
+      fila.className = 'fila-cant-desc';
+      const colCant = document.createElement('div');
+      colCant.innerHTML = `<label for="pieza-${i}-cantidad">Cantidad</label>`;
       const stepper = document.createElement('div');
       stepper.className = 'stepper';
       const btnMenos = document.createElement('button'); btnMenos.type = 'button'; btnMenos.textContent = '−';
-      const inputCant = document.createElement('input'); inputCant.type = 'number'; inputCant.min = 1; inputCant.value = p.cantidad;
+      btnMenos.setAttribute('aria-label', 'Una menos');
+      const inputCant = document.createElement('input');
+      inputCant.type = 'number'; inputCant.min = 1; inputCant.inputMode = 'numeric'; inputCant.value = p.cantidad;
+      inputCant.id = `pieza-${i}-cantidad`;
       const btnMas = document.createElement('button'); btnMas.type = 'button'; btnMas.textContent = '+';
+      btnMas.setAttribute('aria-label', 'Una más');
       btnMenos.addEventListener('click', () => { p.cantidad = Math.max(1, (Number(inputCant.value) || 1) - 1); inputCant.value = p.cantidad; actualizarResumenYWhatsapp(); });
       btnMas.addEventListener('click', () => { p.cantidad = (Number(inputCant.value) || 1) + 1; inputCant.value = p.cantidad; actualizarResumenYWhatsapp(); });
       inputCant.addEventListener('input', () => { p.cantidad = Number(inputCant.value) || 1; actualizarResumenYWhatsapp(); });
       stepper.appendChild(btnMenos); stepper.appendChild(inputCant); stepper.appendChild(btnMas);
-      campoCant.appendChild(stepper);
-      card.appendChild(campoCant);
+      colCant.appendChild(stepper);
+      const colDesc = document.createElement('div');
+      colDesc.innerHTML = `<label for="pieza-${i}-desc">Qué pieza es <span class="opcional">(opcional)</span></label>`;
+      const inputDesc = document.createElement('input');
+      inputDesc.type = 'text'; inputDesc.placeholder = 'Estante, lateral…'; inputDesc.value = p.descripcion;
+      inputDesc.id = `pieza-${i}-desc`;
+      inputDesc.addEventListener('input', () => { p.descripcion = inputDesc.value; actualizarResumenYWhatsapp(); });
+      colDesc.appendChild(inputDesc);
+      fila.appendChild(colCant); fila.appendChild(colDesc);
+      card.appendChild(fila);
 
-      const campoMedidas = document.createElement('div');
-      campoMedidas.className = 'field';
-      campoMedidas.innerHTML = '<label>Medidas</label>';
-      const gridMedidas = document.createElement('div');
-      gridMedidas.className = 'medidas-grid';
-      const colAlto = document.createElement('div');
-      colAlto.innerHTML = '<label style="font-weight:400;font-size:12px;color:#777;">Largo (mm)</label>';
-      const inputAlto = document.createElement('input'); inputAlto.type = 'number'; inputAlto.min = 0; inputAlto.value = p.alto;
-      inputAlto.addEventListener('input', () => { p.alto = Number(inputAlto.value) || 0; redibujarCanto(); actualizarResumenYWhatsapp(); });
-      colAlto.appendChild(inputAlto);
-      const colAncho = document.createElement('div');
-      colAncho.innerHTML = '<label style="font-weight:400;font-size:12px;color:#777;">Ancho (mm)</label>';
-      const inputAncho = document.createElement('input'); inputAncho.type = 'number'; inputAncho.min = 0; inputAncho.value = p.ancho;
-      inputAncho.addEventListener('input', () => { p.ancho = Number(inputAncho.value) || 0; redibujarCanto(); actualizarResumenYWhatsapp(); });
-      colAncho.appendChild(inputAncho);
-      gridMedidas.appendChild(colAlto); gridMedidas.appendChild(colAncho);
-      campoMedidas.appendChild(gridMedidas);
-      card.appendChild(campoMedidas);
-
+      // Material de la pieza: casi siempre es el principal, así que queda
+      // escondido detrás de un enlace (salvo que ya tenga otro material).
       if (conColumnaMaterial){
         const campoMaterial = document.createElement('div');
         campoMaterial.className = 'field';
-        campoMaterial.innerHTML = '<label>Material</label>';
-        campoMaterial.appendChild(crearSelectMaterial(p));
+        const mostrarSelect = () => {
+          campoMaterial.innerHTML = `<label for="pieza-${i}-material">Material de esta pieza</label>`;
+          const sel = crearSelectMaterial(p);
+          sel.id = `pieza-${i}-material`;
+          campoMaterial.appendChild(sel);
+          return sel;
+        };
+        if (p.materialClave && p.materialClave !== materialSelect.value) mostrarSelect();
+        else {
+          const enlace = document.createElement('button');
+          enlace.type = 'button'; enlace.className = 'otro-material';
+          enlace.textContent = 'Esta pieza va en otro material';
+          enlace.addEventListener('click', () => mostrarSelect().focus());
+          campoMaterial.appendChild(enlace);
+        }
         card.appendChild(campoMaterial);
       }
 
-      const campoCanto = document.createElement('div');
-      campoCanto.className = 'canto-widget';
-      campoCanto.innerHTML = '<label class="canto-widget-label">Canto (tocá los lados que necesitás)</label>';
-      const diagramaCont = document.createElement('div');
-      campoCanto.appendChild(diagramaCont);
-      // Se redibuja al cambiar largo/ancho, para que la forma acompañe la medida.
-      function redibujarCanto(){
-        diagramaCont.innerHTML = '';
-        diagramaCont.appendChild(crearDiagramaCanto(p, actualizarResumenYWhatsapp));
-      }
-      redibujarCanto();
-      card.appendChild(campoCanto);
-
-      const acciones = document.createElement('div');
-      acciones.className = 'pieza-card-acciones';
-      const btnDup = document.createElement('button');
-      btnDup.type = 'button'; btnDup.className = 'btn-secundario'; btnDup.textContent = 'Duplicar pieza';
-      btnDup.addEventListener('click', () => { piezas.splice(i + 1, 0, {...p}); renderPiezas(); });
-      const btnDel = document.createElement('button');
-      btnDel.type = 'button'; btnDel.className = 'btn-secundario'; btnDel.textContent = 'Eliminar';
-      btnDel.disabled = piezas.length <= 1;
-      btnDel.addEventListener('click', () => { if (piezas.length <= 1) return; piezas.splice(i, 1); renderPiezas(); });
-      acciones.appendChild(btnDup); acciones.appendChild(btnDel);
-      card.appendChild(acciones);
+      const cantos = document.createElement('div');
+      cantos.className = 'cantos-bloque';
+      cantos.setAttribute('role', 'group');
+      cantos.setAttribute('aria-label', `Cantos de la pieza ${i + 1}`);
+      cantos.innerHTML = '<span class="cantos-label">Canto: tocá los lados que lo llevan</span>';
+      cantosRapidos.className = 'cantos-rapidos';
+      cantosRapidos.innerHTML = '<button type="button" data-cantos="ninguno">Sin canto</button><button type="button" data-cantos="todos">Todos los lados</button>';
+      cantosRapidos.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-cantos]');
+        if (!b) return;
+        ponerCantos(p, b.dataset.cantos === 'todos');
+        redibujarMini();
+        actualizarResumenYWhatsapp();
+      });
+      redibujarMini();
+      cantos.appendChild(cantosDibujo);
+      cantos.appendChild(cantosRapidos);
+      card.appendChild(cantos);
 
       cortesMobile.appendChild(card);
     });
@@ -1175,33 +1565,44 @@
     actualizarResumenYWhatsapp();
   }
 
-  function piezaTieneContenido(p){
+  // Vacía: recién agregada, sin nada escrito. Completa: tiene largo, ancho y
+  // cantidad, y por eso entra en el despiece y en el pedido.
+  function piezaVacia(p){
     const sinDescripcion = !p.descripcion || !p.descripcion.trim();
-    const medidaPorDefecto = Number(p.alto) === 2750 && Number(p.ancho) === 1830;
     const cantidadPorDefecto = !p.cantidad || Number(p.cantidad) === 1;
-    const sinCantos = contarCantos(p) === 0;
-    return !(sinDescripcion && medidaPorDefecto && cantidadPorDefecto && sinCantos);
+    return sinDescripcion && !(Number(p.alto) > 0) && !(Number(p.ancho) > 0) && cantidadPorDefecto && contarCantos(p) === 0;
   }
-
+  function piezaCompleta(p){
+    return Number(p.alto) > 0 && Number(p.ancho) > 0 && Number(p.cantidad) > 0;
+  }
   function piezasConContenido(){
-    return piezas.filter(piezaTieneContenido);
+    return piezas.filter(piezaCompleta);
+  }
+  function piezasIncompletas(){
+    return piezas.filter(p => !piezaVacia(p) && !piezaCompleta(p));
   }
 
+  // Se llama con cada cambio en las piezas: marca lo que falta y pide un
+  // nuevo despiece (ver programarCalculo).
   function actualizarResumenYWhatsapp(){
-    const activas = piezasConContenido();
-    const totalPiezas = activas.reduce((acc, p) => acc + (Number(p.cantidad) || 0), 0);
-    const medidasUnicas = new Set(activas.map(p => `${p.alto}x${p.ancho}`)).size;
-    const piezasConCanto = activas.filter(p => contarCantos(p) > 0).reduce((acc, p) => acc + (Number(p.cantidad) || 0), 0);
-    resumenPaso2.innerHTML = `
-      <span>${totalPiezas}</span> pieza${totalPiezas === 1 ? '' : 's'} &nbsp;·&nbsp;
-      <span>${medidasUnicas}</span> medida${medidasUnicas === 1 ? '' : 's'} diferente${medidasUnicas === 1 ? '' : 's'} &nbsp;·&nbsp;
-      <span>${piezasConCanto}</span> pieza${piezasConCanto === 1 ? '' : 's'} con canto
-    `;
+    document.querySelectorAll('[data-paso-contenido="2"] input[data-medida]').forEach(input => {
+      const p = piezas[Number(input.dataset.indice)];
+      input.classList.toggle('falta', !!p && !piezaVacia(p) && !(Number(p[input.dataset.medida]) > 0));
+    });
+    const incompletas = piezasIncompletas().length;
+    const aviso = document.getElementById('piezasPendientes');
+    aviso.hidden = incompletas === 0;
+    aviso.textContent = incompletas === 1
+      ? 'A una pieza le falta el largo o el ancho: todavía no la podemos ubicar en las placas.'
+      : `A ${incompletas} piezas les falta el largo o el ancho: todavía no las podemos ubicar en las placas.`;
+    programarCalculo();
+    guardarBorrador();
   }
 
   document.getElementById('addPiezaBtn').addEventListener('click', () => {
     piezas.push(nuevaPieza());
     renderPiezas();
+    enfocarPieza(piezas.length - 1);
   });
 
   // ----- cargar piezas desde una foto -----
@@ -1226,6 +1627,7 @@
         mostrarMensaje('msgPaso2', 'err', 'No encontramos piezas reconocibles en la foto.');
         return;
       }
+      quitarPiezasVacias();
       data.piezas.forEach(p => piezas.push({...nuevaPieza(), ...p}));
       renderPiezas();
       mostrarMensaje('msgPaso2', 'ok', `Se agregaron ${data.piezas.length} pieza(s) desde la foto — revisalas antes de continuar.`);
@@ -1233,7 +1635,7 @@
       mostrarMensaje('msgPaso2', 'err', err.message || 'No pudimos leer la imagen. Probá de nuevo.');
     } finally {
       btnCargarFoto.disabled = false;
-      btnCargarFoto.textContent = '📷 Cargar piezas desde una foto';
+      btnCargarFoto.textContent = '📷 Cargar desde una foto';
       fotoInput.value = '';
     }
   });
@@ -1247,7 +1649,7 @@
             canto_1: l.canto_1, canto_2: l.canto_2, canto_3: l.canto_3, canto_4: l.canto_4};
   }
   function quitarPiezasVacias(){
-    for (let i = piezas.length - 1; i >= 0; i--) if (!piezaTieneContenido(piezas[i])) piezas.splice(i, 1);
+    for (let i = piezas.length - 1; i >= 0; i--) if (piezaVacia(piezas[i])) piezas.splice(i, 1);
   }
 
   // Ctrl+V de varias filas en cualquier celda de la tabla (desktop):
@@ -1292,19 +1694,15 @@
     mostrarMensaje('msgPaso2', 'ok', `Se agregaron ${leidas.length} pieza(s) del listado — revisalas antes de continuar.`);
   });
 
-  document.getElementById('btnCalcularPlacas').addEventListener('click', async () => {
-    const activas = piezasConContenido();
-    if (activas.length === 0){
-      mostrarMensaje('msgPaso2', 'err', 'Agregá al menos una pieza.');
-      return;
-    }
-    mostrarMensaje('msgPaso2', '', '');
-    await calcularDistribucion(activas);
-    mostrarPaso(3);
-  });
-
-  // ---------------------------------------------------------------- paso 3: distribución
+  // ---------------------------------------------------------------- despiece en vivo
   const distribucionContenido = document.getElementById('distribucionContenido');
+  const mesa = document.getElementById('mesa');
+  const mesaEstado = document.getElementById('mesaEstado');
+  const mesaNumeros = document.getElementById('mesaNumeros');
+  const barraCelular = document.getElementById('barraCelular');
+  const barraResumen = document.getElementById('barraResumen');
+  const barraTexto = document.getElementById('barraTexto');
+  const barraMiniatura = document.getElementById('barraMiniatura');
 
   function escaparHtml(t){
     return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1336,15 +1734,16 @@
     }));
   }
 
-  async function calcularGrupo(g){
+  async function calcularGrupo(g, senal){
     if (!g.ancho || !g.largo){
-      return {...g, resultado: null,
-        aviso: `Todavía no tenemos cargada la medida de placa de "${g.nombre}", así que no podemos mostrar su distribución. Igual podés continuar y ver el precio.`};
+      return {...g, resultado: null, reintentar: false,
+        aviso: `Todavía no tenemos cargada la medida de placa de "${g.nombre}", así que no podemos mostrar cómo se corta. Igual podés ver el precio.`};
     }
     try{
       const res = await fetch('/distribucion', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
+        signal: senal,
         body: JSON.stringify({
           cortes: cortesParaApi(g.cortes), ancho_placa: g.ancho, largo_placa: g.largo,
           tipo_corte: tipoCorte.value,
@@ -1353,71 +1752,163 @@
         }),
       });
       const datos = await res.json().catch(() => null);
-      if (!res.ok) throw new Error((datos && datos.detail) || 'error');
+      if (!res.ok){
+        // 400 = el optimizador explica qué pasa (ej. una pieza más grande que la placa).
+        const detalle = datos && typeof datos.detail === 'string' ? datos.detail : '';
+        const claro = avisoPiezaGrande(detalle, g);
+        return {...g, resultado: null, reintentar: res.status >= 500,
+          aviso: claro || (detalle ? `${g.nombre}: ${detalle}` : `No pudimos ubicar las piezas de "${g.nombre}" en las placas. Probá de nuevo en un momento.`)};
+      }
       return {...g, resultado: datos, aviso: null};
     }catch(err){
-      const motivo = err && err.message && err.message !== 'error' ? ` (${err.message})` : '';
-      return {...g, resultado: null, aviso: `No pudimos calcular la distribución de "${g.nombre}" en este momento${motivo}. Igual podés continuar y ver el precio.`};
+      if (err && err.name === 'AbortError') return {...g, resultado: null, abortado: true};
+      return {...g, resultado: null, reintentar: true,
+        aviso: `No pudimos ubicar las piezas de "${g.nombre}" en las placas: revisá tu conexión.`};
     }
   }
 
-  async function calcularDistribucion(activas){
-    distribuciones = [];
-    distribucionContenido.innerHTML = `<div class="cargando">Calculando la mejor forma de aprovechar las placas…</div>`;
-    distribuciones = await Promise.all(gruposPorMaterial(activas).map(calcularGrupo));
-    renderDistribucion();
+  // El optimizador explica las piezas que no entran con "Fila N" (posición
+  // dentro del material). Se pasa a palabras simples y al número de pieza
+  // que ve el cliente: "La pieza 3 (Estante, 3000 × 540 mm) es más grande…".
+  function avisoPiezaGrande(detalle, g){
+    if (!detalle.startsWith('Hay piezas que no entran')) return '';
+    const frases = [];
+    detalle.split('\n').forEach(linea => {
+      const m = /Fila (\d+) · ([^:]*): ([\d.,]+) x ([\d.,]+) mm.*?(?:placa útil de ([\d.,]+) x ([\d.,]+) mm|(entraría rotada))/.exec(linea);
+      if (!m) return;
+      const pieza = g.cortes[Number(m[1]) - 1];
+      const numero = pieza ? piezas.indexOf(pieza) + 1 : Number(m[1]);
+      const nombre = m[2] && m[2].trim() && !/^Pieza\b/i.test(m[2].trim()) ? `${m[2].trim()}, ` : '';
+      const quien = `La pieza ${numero} (${nombre}${m[3]} × ${m[4]} mm)`;
+      frases.push(m[7]
+        ? `${quien} entra solo si se gira, y esta placa tiene veta. Revisá las medidas o escribinos.`
+        : `${quien} es más grande que la placa (${m[5]} × ${m[6]} mm). Revisá las medidas.`);
+    });
+    return frases.join(' ');
+  }
+
+  // Cálculo automático: cada cambio reinicia una espera corta; cuando el
+  // cliente deja de escribir se pide el despiece. Si el pedido no cambió no se
+  // vuelve a pedir, y si llega una respuesta vieja (de antes del último
+  // cambio) se descarta.
+  const ESPERA_CALCULO_MS = 900;
+  let temporizadorCalculo = null;
+  let numeroCalculo = 0;
+  let firmaCalculada = null;
+  let calculoEnCurso = null; // {firma, promesa, controlador}
+
+  function firmaPedido(grupos){
+    return JSON.stringify([tipoCorte.value, grupos.map(g => [g.clave, g.ancho, g.largo, cortesParaApi(g.cortes)])]);
+  }
+
+  function programarCalculo(){
+    clearTimeout(temporizadorCalculo);
+    if (pasoActual !== 2) return;
+    temporizadorCalculo = setTimeout(calcularAhora, ESPERA_CALCULO_MS);
+  }
+
+  function calcularAhora(){
+    clearTimeout(temporizadorCalculo);
+    const grupos = gruposPorMaterial(piezasConContenido());
+    const firma = firmaPedido(grupos);
+    if (calculoEnCurso && calculoEnCurso.firma === firma) return calculoEnCurso.promesa;
+    if (calculoEnCurso) calculoEnCurso.controlador.abort();
+    calculoEnCurso = null;
+    if (firma === firmaCalculada) return Promise.resolve();
+
+    const numero = ++numeroCalculo;
+    if (!grupos.length){
+      distribuciones = []; firmaCalculada = firma;
+      mostrarCalculando(false); renderDistribucion();
+      return Promise.resolve();
+    }
+    const controlador = new AbortController();
+    mostrarCalculando(true);
+    const promesa = Promise.all(grupos.map(g => calcularGrupo(g, controlador.signal))).then(resultados => {
+      if (numero !== numeroCalculo) return; // llegó tarde: ya hay un cálculo más nuevo
+      calculoEnCurso = null;
+      distribuciones = resultados;
+      firmaCalculada = firma;
+      mostrarCalculando(false);
+      renderDistribucion();
+    });
+    calculoEnCurso = {firma, promesa, controlador};
+    return promesa;
+  }
+
+  function mostrarCalculando(si){
+    mesa.classList.toggle('calculando', si);
+    barraCelular.classList.toggle('calculando', si);
+    mesa.setAttribute('aria-busy', si ? 'true' : 'false');
+    mesaEstado.textContent = si ? 'Acomodando piezas…' : (distribuciones.length ? 'Se actualiza solo' : '');
+    if (si) barraTexto.querySelector('small').textContent = 'Acomodando piezas…';
   }
 
   function plural(n, s, p){ return `${n} ${n === 1 ? s : (p || s + 's')}`; }
+  const formatoNumero = new Intl.NumberFormat('es-AR', {maximumFractionDigits: 1});
+
+  function materialPrincipal(){
+    return materialPorClave(materialSelect.value);
+  }
+
+  // La mesa antes de la primera pieza: la placa vacía con su medida real.
+  function htmlMesaVacia(){
+    const m = materialPrincipal();
+    const largo = m && m.largo ? Number(m.largo) : 2750, ancho = m && m.ancho ? Number(m.ancho) : 1830;
+    const medida = m && m.largo && m.ancho ? `${largo} × ${ancho} mm` : '';
+    return `<div class="placa-vacia" style="aspect-ratio:${largo} / ${ancho}">${escaparHtml(medida)}</div>
+      <p class="mesa-vacia-texto">Escribí el largo y el ancho de una pieza y acá vas a ver cómo se acomoda en la placa${m ? ` de ${escaparHtml(m.nombre)}` : ''}.</p>`;
+  }
 
   function renderDistribucion(){
     const conResultado = distribuciones.filter(d => d.resultado);
     const varios = distribuciones.length > 1;
-    let html = '';
 
+    // ---- números del pedido ----
+    let numeros = '';
     if (conResultado.length){
       const totalPlacas = conResultado.reduce((a, d) => a + d.resultado.num_placas, 0);
-      html += `<div class="placas-necesarias">Necesitás ${plural(totalPlacas, 'placa')}</div>`;
-      if (varios){
-        html += `<div class="placas-necesarias-sub" style="margin-bottom:6px;">${conResultado.map(d =>
-          `${plural(d.resultado.num_placas, 'placa')} de ${escaparHtml(d.nombre)}`).join(' + ')}</div>`;
-      }
-      html += `<div class="placas-necesarias-sub">Así distribuimos tus piezas para aprovechar mejor el material. Las piezas del mismo tamaño comparten color. Tocá una placa para agrandarla o descargarla.</div>`;
+      const placas = conResultado.flatMap(d => d.resultado.placas);
+      const area = placas.reduce((a, p) => a + p.ancho * p.largo, 0);
+      const aprov = area ? placas.reduce((a, p) => a + p.ancho * p.largo * p.aprovechamiento, 0) / area : 0;
+      const suma = (k) => conResultado.reduce((a, d) => a + d.resultado[k], 0);
+      const detalle = varios
+        ? conResultado.map(d => `${d.resultado.num_placas} de ${escaparHtml(d.nombre)}`).join(' y ')
+        : `${escaparHtml(conResultado[0].nombre)}, ${conResultado[0].resultado.placas[0].medida_sierra ?? `${conResultado[0].resultado.placas[0].largo} × ${conResultado[0].resultado.placas[0].ancho} mm`}`;
+      numeros = `<p class="mesa-placas">Entra en ${plural(totalPlacas, 'placa')}</p>
+        <p class="mesa-material">${detalle}</p>
+        <dl class="mesa-datos">
+          <div><dt>Aprovechado</dt><dd>${formatoNumero.format(aprov)} %</dd></div>
+          ${tipoCorte.value === 'vertical'
+            ? `<div><dt>Cortes</dt><dd>${formatoNumero.format(suma('cantidad_cortes'))}</dd></div>`
+            : `<div><dt>Recorrido</dt><dd>${formatoNumero.format(conResultado.reduce((a, d) => a + (d.resultado.metros_recorrido ?? d.resultado.metros_corte), 0))} m</dd></div>`}
+          <div><dt>Canto</dt><dd>${formatoNumero.format(suma('metros_canto'))} m</dd></div>
+        </dl>`;
     }
+    mesaNumeros.innerHTML = numeros;
 
+    // ---- placas ----
+    if (!distribuciones.length){
+      distribucionContenido.innerHTML = htmlMesaVacia();
+      actualizarBarra();
+      return;
+    }
+    let html = '';
     distribuciones.forEach((d, gi) => {
       html += `<div class="material-seccion">`;
-      if (varios || d.material){
-        html += `<div class="material-seccion-titulo">${escaparHtml(d.nombre)}</div>`;
+      if (varios){
         const piezasGrupo = d.cortes.reduce((a, p) => a + Number(p.cantidad || 0), 0);
-        html += `<div class="material-seccion-sub">${plural(piezasGrupo, 'pieza')}${d.resultado ? ` · ${plural(d.resultado.num_placas, 'placa')} · aprovechamiento ${d.resultado.aprovechamiento}%` : ''}</div>`;
+        html += `<div class="material-seccion-titulo">${escaparHtml(d.nombre)}</div>`;
+        html += `<div class="material-seccion-sub">${plural(piezasGrupo, 'pieza')}${d.resultado ? `, ${plural(d.resultado.num_placas, 'placa')}` : ''}</div>`;
       }
-      if (d.aviso) html += `<div class="aviso-info">${escaparHtml(d.aviso)}</div>`;
+      if (d.aviso){
+        html += `<div class="aviso-info">${escaparHtml(d.aviso)}`;
+        if (d.reintentar) html += `<br><button type="button" data-reintentar>Probar de nuevo</button>`;
+        html += `</div>`;
+      }
       if (d.resultado) html += `<div class="placas-grid" data-grupo="${gi}"></div>`;
       html += `</div>`;
     });
-
-    if (conResultado.length){
-      const placas = conResultado.flatMap(d => d.resultado.placas);
-      const area = placas.reduce((a, p) => a + p.ancho * p.largo, 0);
-      const aprov = area ? (placas.reduce((a, p) => a + p.ancho * p.largo * p.aprovechamiento, 0) / area).toFixed(1) : 0;
-      const suma = (k) => Number(conResultado.reduce((a, d) => a + d.resultado[k], 0).toFixed(2));
-      html += `<div class="resumen-card">
-        <div class="resumen-card-titulo">Resumen · ${nombreCorte()}</div>
-        <div class="resumen-card-filas">
-          <div><div class="r-label">${varios ? 'Materiales' : 'Material'}</div><div class="r-valor">${distribuciones.map(d => escaparHtml(d.nombre)).join(' + ')}</div></div>
-          <div><div class="r-label">Placas necesarias</div><div class="r-valor">${suma('num_placas')}</div></div>
-          <div><div class="r-label">Piezas</div><div class="r-valor">${suma('total_piezas')}</div></div>
-          <div><div class="r-label">Aprovechamiento</div><div class="r-valor">${aprov}%</div></div>
-          ${tipoCorte.value === 'vertical'
-            ? `<div><div class="r-label">Cortes de sierra</div><div class="r-valor">${suma('cantidad_cortes')}</div></div>`
-            : `<div><div class="r-label">Recorrido por pasada</div><div class="r-valor">${suma('metros_recorrido')} m</div></div>`}
-          <div><div class="r-label">Metros de canto</div><div class="r-valor">${suma('metros_canto')} m</div></div>
-        </div>
-      </div>`;
-      html += `<div class="confirmar-distribucion-nota">Revisá que las piezas y medidas sean correctas antes de continuar.</div>`;
-    }
-
     distribucionContenido.innerHTML = html;
 
     distribuciones.forEach((d, gi) => {
@@ -1425,12 +1916,12 @@
       const grid = distribucionContenido.querySelector(`.placas-grid[data-grupo="${gi}"]`);
       const total = d.resultado.num_placas;
       d.resultado.placas.forEach((placa, i) => {
-        const titulo = `${d.nombre} · Placa ${i + 1} de ${total} · ${placa.medida_sierra ?? `${placa.ancho} × ${placa.largo} mm`}`;
+        const titulo = `${d.nombre}, placa ${i + 1} de ${total} (${placa.medida_sierra ?? `${placa.largo} × ${placa.ancho} mm`})`;
         const card = document.createElement('div');
         card.className = 'placa-card';
         card.innerHTML = `
           <div class="placa-card-titulo">Placa ${i + 1} de ${total}</div>
-          <div class="placa-card-material">${escaparHtml(d.nombre)} · ${placa.medida_sierra ?? `${placa.ancho} × ${placa.largo} mm`}</div>
+          <div class="placa-card-material">${plural(placa.piezas, 'pieza')}, ${placa.aprovechamiento}% aprovechado</div>
           <div class="placa-svg-wrap">
             <img class="placa-ampliable" src="data:image/png;base64,${placa.imagen_base64}" alt="" style="width:100%;display:block;">
             <span class="placa-zoom-hint">🔍 Ampliar</span>
@@ -1440,15 +1931,6 @@
         img.alt = titulo;
         img.dataset.titulo = titulo;
         img.dataset.archivo = `clever-cnc-${d.nombre}-placa-${i + 1}`;
-
-        const info = document.createElement('div');
-        info.className = 'placa-info';
-        info.innerHTML = `
-          <span><b>${placa.piezas}</b> piezas</span>
-          <span>Aprovechamiento: <b>${placa.aprovechamiento}%</b></span>
-          <span>Sobrante: <b>${placa.sobrante}%</b></span>
-        `;
-        card.appendChild(info);
 
         const acciones = document.createElement('div');
         acciones.className = 'placa-acciones';
@@ -1464,12 +1946,90 @@
         grid.appendChild(card);
       });
     });
+    actualizarBarra();
   }
 
-  document.getElementById('btnConfirmarDistribucion').addEventListener('click', () => {
-    renderPresupuesto();
-    mostrarPaso(4);
+  distribucionContenido.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-reintentar]')) return;
+    firmaCalculada = null;
+    calcularAhora();
   });
+
+  // ---- barra del celular ----
+  function actualizarBarra(){
+    const conResultado = distribuciones.filter(d => d.resultado);
+    const titulo = barraTexto.firstChild;
+    const sub = barraTexto.querySelector('small');
+    if (conResultado.length){
+      const totalPlacas = conResultado.reduce((a, d) => a + d.resultado.num_placas, 0);
+      const primera = conResultado[0].resultado.placas[0];
+      titulo.textContent = `Entra en ${plural(totalPlacas, 'placa')}`;
+      sub.textContent = 'Tocá para ver tus placas';
+      barraMiniatura.src = `data:image/png;base64,${primera.imagen_base64}`;
+      barraMiniatura.hidden = false;
+    } else {
+      titulo.textContent = 'Tus placas';
+      sub.textContent = distribuciones.length ? 'Tocá para ver el aviso' : 'Cargá la primera pieza';
+      barraMiniatura.hidden = true;
+    }
+  }
+
+  // ---- la mesa a pantalla completa (celular y tablet) ----
+  function abrirMesa(){
+    mesa.classList.add('abierta');
+    mesa.setAttribute('role', 'dialog');
+    mesa.setAttribute('aria-modal', 'true');
+    document.body.classList.add('mesa-abierta');
+    barraResumen.setAttribute('aria-expanded', 'true');
+    document.getElementById('mesaCerrar').focus({preventScroll: true});
+  }
+  function cerrarMesa(){
+    if (!mesa.classList.contains('abierta')) return;
+    mesa.classList.remove('abierta');
+    mesa.removeAttribute('role');
+    mesa.removeAttribute('aria-modal');
+    document.body.classList.remove('mesa-abierta');
+    barraResumen.setAttribute('aria-expanded', 'false');
+    barraResumen.focus({preventScroll: true});
+  }
+  barraResumen.addEventListener('click', abrirMesa);
+  document.getElementById('mesaCerrar').addEventListener('click', cerrarMesa);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !mesa.classList.contains('abierta')) return;
+    if (document.querySelector('.vp-overlay.abierto')) return; // primero se cierra el visor
+    cerrarMesa();
+  });
+
+  // ---- ver precio ----
+  async function irAlPrecio(e){
+    const btn = e.currentTarget;
+    const incompletas = piezasIncompletas().length;
+    if (!piezasConContenido().length){
+      mostrarMensaje('msgPaso2', 'err', 'Escribí el largo y el ancho de al menos una pieza.');
+      document.getElementById('msgPaso2').scrollIntoView({block: 'center', behavior: 'smooth'});
+      return;
+    }
+    if (incompletas){
+      mostrarMensaje('msgPaso2', 'err', incompletas === 1
+        ? 'A una pieza le falta el largo o el ancho. Completala o borrala para ver el precio.'
+        : `A ${incompletas} piezas les falta el largo o el ancho. Completalas o borralas para ver el precio.`);
+      const primera = document.querySelector('[data-paso-contenido="2"] input.falta');
+      if (primera) primera.scrollIntoView({block: 'center', behavior: 'smooth'});
+      return;
+    }
+    mostrarMensaje('msgPaso2', '', '');
+    const texto = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Calculando…';
+    try{
+      await calcularAhora();
+    } finally {
+      btn.disabled = false; btn.textContent = texto;
+    }
+    renderPresupuesto();
+    mostrarPaso(3);
+  }
+  document.getElementById('btnVerPrecio').addEventListener('click', irAlPrecio);
+  document.getElementById('btnVerPrecioCelular').addEventListener('click', irAlPrecio);
 
   // ---------------------------------------------------------------- paso 4: presupuesto
   const presupuestoContenido = document.getElementById('presupuestoContenido');
@@ -1558,7 +2118,7 @@
   }
 
   document.getElementById('btnModificarPedido').addEventListener('click', () => {
-    mostrarPaso(3);
+    mostrarPaso(2);
   });
 
   // ---------------------------------------------------------------- confirmar pedido
@@ -1566,6 +2126,7 @@
     const activas = piezasConContenido();
     const principal = materialPorClave(materialSelect.value);
     const datos = {
+      titulo: document.getElementById('tituloTrabajo').value.trim() || null,
       contacto: document.getElementById('contacto').value.trim(),
       telefono: document.getElementById('telefono').value.trim(),
       email: document.getElementById('email').value.trim() || null,
@@ -1597,6 +2158,7 @@
 
   function construirResumenTexto(datos, pedidoUrl){
     let txt = `Solicitud de corte — Clever CNC\n`;
+    if (datos.titulo) txt += `Trabajo: ${datos.titulo}\n`;
     txt += `Máquina: ${nombreCorte()}\n`;
     txt += `Nombre: ${datos.contacto}\n`;
     txt += `Teléfono: ${datos.telefono}\n`;
@@ -1621,7 +2183,7 @@
       return;
     }
     if (datos.cortes.length === 0){
-      mostrarMensaje('msgPaso4', 'err', 'No hay piezas cargadas — volvé al paso 2.');
+      mostrarMensaje('msgPaso4', 'err', 'No hay piezas cargadas — volvé a cargar tus cortes.');
       return;
     }
 
@@ -1650,6 +2212,7 @@
   });
 
   function mostrarExito(datos, resultado){
+    borrarBorrador();
     document.getElementById('vistaWizard').hidden = true;
     document.getElementById('vistaExito').hidden = false;
     document.getElementById('exitoTitulo').textContent = `¡Gracias, ${datos.contacto.split(' ')[0]}!`;
@@ -1666,7 +2229,63 @@
     window.scrollTo({top:0, behavior:'smooth'});
   }
 
+  // ---------------------------------------------------------------- guardar lo cargado
+  // Lo que el cliente va cargando queda en este navegador (no se manda a
+  // ningún lado): si cierra la página o se le bloquea el celular, al volver
+  // sigue donde estaba. Se borra al enviar el pedido o con "Empezar de cero".
+  const CLAVE_BORRADOR = 'kutit-pedido-borrador';
+  const DIAS_BORRADOR = 14;
+  let borradorPendiente = null, temporizadorBorrador = null, borradorListo = false;
+  function guardarBorrador(){
+    if (!borradorListo) return;
+    clearTimeout(temporizadorBorrador);
+    temporizadorBorrador = setTimeout(() => {
+      const contacto = document.getElementById('contacto').value.trim();
+      const hayPiezas = piezas.some(p => !piezaVacia(p));
+      try{
+        if (!contacto && !hayPiezas){ localStorage.removeItem(CLAVE_BORRADOR); return; }
+        localStorage.setItem(CLAVE_BORRADOR, JSON.stringify({
+          v: 1, guardado: Date.now(), paso: pasoActual, contacto,
+          telefono: document.getElementById('telefono').value.trim(),
+          email: document.getElementById('email').value.trim(),
+          conMaterial, material: materialSelect.value, tipoCorte: tipoCorte.value,
+          titulo: document.getElementById('tituloTrabajo').value,
+          piezas,
+        }));
+      }catch(e){ /* sin lugar o navegación privada: no pasa nada */ }
+    }, 400);
+  }
+  function borrarBorrador(){
+    try{ localStorage.removeItem(CLAVE_BORRADOR); }catch(e){}
+  }
+  function recuperarBorrador(){
+    let b = null;
+    try{ b = JSON.parse(localStorage.getItem(CLAVE_BORRADOR) || 'null'); }catch(e){ b = null; }
+    if (!b || b.v !== 1 || !(Date.now() - b.guardado < DIAS_BORRADOR * 864e5)) { borrarBorrador(); return; }
+    const poner = (id, valor) => { const el = document.getElementById(id); if (valor && !el.value) el.value = valor; };
+    poner('contacto', b.contacto); poner('telefono', b.telefono); poner('email', b.email);
+    poner('tituloTrabajo', b.titulo);
+    if (b.conMaterial === 'si' || b.conMaterial === 'no') elegirMaterial(b.conMaterial);
+    if (b.tipoCorte && [...tipoCorte.options].some(o => o.value === b.tipoCorte)) tipoCorte.value = b.tipoCorte;
+    if (Array.isArray(b.piezas) && b.piezas.length){
+      piezas = b.piezas.map(p => ({...nuevaPieza(), ...p}));
+    }
+    borradorPendiente = b;
+    document.getElementById('avisoRecuperado').hidden = false;
+  }
+  document.getElementById('btnEmpezarDeCero').addEventListener('click', () => {
+    borrarBorrador();
+    borradorListo = false;
+    window.location.reload();
+  });
+  ['contacto', 'telefono', 'email', 'tituloTrabajo'].forEach(id =>
+    document.getElementById(id).addEventListener('input', guardarBorrador));
+  materialSelect.addEventListener('change', guardarBorrador);
+  [opcionConMaterial, opcionSinMaterial].forEach(el => el.addEventListener('click', guardarBorrador));
+
   // ---------------------------------------------------------------- inicio
+  recuperarBorrador();
+  borradorListo = true;
   renderPiezas();
   mostrarPaso(1);
 })();

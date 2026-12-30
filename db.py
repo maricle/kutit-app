@@ -174,6 +174,8 @@ async def init_db():
             "material_id INTEGER",
             "material_manual_id INTEGER",
             "espesor_canto_mm NUMERIC",
+            # Nombre del trabajo ("Placard del dormitorio"). NULL = se arma con el material.
+            "titulo TEXT",
         ):
             await con.execute(f"ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS {columna}")
         # Material por pieza (NULL = el material principal de la solicitud).
@@ -271,12 +273,12 @@ async def crear_solicitud(datos, cliente_id: int | None = None) -> int:
         solicitud_id = await con.fetchval(
             """INSERT INTO solicitudes
                (contacto, telefono, email, fecha, con_material, material, material_id, material_manual_id,
-                tipo_corte, estado, cliente_id)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'esperando_confirmacion_whatsapp', $10)
+                tipo_corte, estado, cliente_id, titulo)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'esperando_confirmacion_whatsapp', $10, $11)
                RETURNING id""",
             datos.contacto, datos.telefono, datos.email, datos.fecha or _hoy_argentina(),
             int(datos.con_material), datos.material, datos.material_id, datos.material_manual_id,
-            datos.tipo_corte.value, cliente_id,
+            datos.tipo_corte.value, cliente_id, datos.titulo,
         )
         for c in datos.cortes:
             await _insertar_linea(con, solicitud_id, c)
@@ -306,7 +308,7 @@ async def actualizar_solicitud(solicitud_id: int, datos):
     pool = await get_pool()
     async with pool.acquire() as con, con.transaction():
         campos, valores = [], []
-        for campo in ("contacto", "telefono", "email", "fecha", "espesor_canto_mm"):
+        for campo in ("contacto", "telefono", "email", "fecha", "espesor_canto_mm", "titulo"):
             valor = getattr(datos, campo, None)
             if valor is not None:
                 valores.append(_decimal_limpio(valor) if campo == "espesor_canto_mm" else valor)

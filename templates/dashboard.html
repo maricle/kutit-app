@@ -15,10 +15,11 @@
 {% set numero = '#%06d'|format(s.id) %}
 <article class="orden-card">
   <div class="orden-numero">{{ numero }}</div>
+  {# El nombre lleva al detalle: ver (terminados y cancelados) o editar. #}
   <h3 class="orden-titulo"><a class="d-block" href="/dashboard/solicitudes/{{ s.id }}">{{ s.titulo }}</a></h3>
   <div class="orden-meta" title="Cliente">
     <i class="fas fa-user" aria-hidden="true"></i>
-    <span><span class="orden-cliente">{{ s.contacto }}</span> <span class="text-nowrap">{{ s.telefono }}</span></span>
+    <span><a href="/dashboard/solicitudes/{{ s.id }}" class="orden-cliente orden-enlace">{{ s.contacto }}</a> <span class="text-nowrap">{{ s.telefono }}</span></span>
   </div>
   <div class="orden-meta" title="Material">
     <i class="fas fa-layer-group" aria-hidden="true"></i>

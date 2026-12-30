@@ -1,6 +1,6 @@
 /* Lo que comparten "Nueva solicitud" y el detalle de un pedido: material y
- * tipo de corte, carga de piezas, mensajes y las solapas Cortes y Diagramas
- * (templates/_solapas.html). Cada página define `tablaLineas` (PanelLineas.crear)
+ * tipo de corte, carga de piezas, mensajes y el diagrama en vivo
+ * (templates/_cortes_y_diagrama.html). Cada página define `tablaLineas` (PanelLineas.crear)
  * y después llama a `iniciarPedido`.
  */
 
@@ -95,160 +95,206 @@ function faltaParaCalcular(datos){
   return '';
 }
 
-// ---------------------------------------------------------------- solapas y cálculo
-/* Conecta el formulario con las solapas Cortes y Diagramas.
+// ---------------------------------------------------------------- diagrama en vivo
+/* Conecta los cortes con el diagrama (templates/_cortes_y_diagrama.html).
+ * Cada cambio en lo que define el diagrama (piezas, material, tipo de corte,
+ * espesor de canto) pide, un momento después, una vista previa al servidor:
+ * no guarda nada ni genera archivos. El plano guardado (de donde salen el
+ * DXF, el PDF y las etiquetas, y el que ve el cliente) cambia solo con
+ * `generarPlano`.
  *   nombreJpg       comienzo del nombre de los JPG que se descargan.
- *   plano           null, o {placas, alDia} del plano ya guardado.
- *   planoGuardado() trae el plano guardado (solo se usa si hay `plano`).
- *   datosPlano()    lo que determina el diagrama: si cambia, queda viejo.
- *   textoCalcular(hayPlano)  texto del botón Calcular.
- *   calcular(automatico)     hace el cálculo y devuelve el resultado, o lanza
- *                   un Error. Devuelve null si la página se va a recargar.
- *   automatico      true = calcular al abrir, sin cambiar de solapa.
- *   esperarCalculo  true = Diagramas se habilita con el primer cálculo.
- * Devuelve {irA}. */
+ *   datosPlano()    lo que define el diagrama (se manda tal cual a la vista previa).
+ *   plano           solo en el detalle: null, o {placas, alDia} del plano guardado.
+ *   planoGuardado() trae el plano guardado, con sus imágenes.
+ *   generar(automatico)  genera y guarda el plano; devuelve el resumen.
+ *   automatico      true = al abrir, generar el plano guardado si todavía no hay.
+ *   bloqueada       true = no se puede editar: no hay vista previa.
+ *   alCambiarEstado()    se llama al refrescar (para los botones de la página).
+ * Devuelve {generarPlano, planoAlDia}. */
 function iniciarPedido(opts){
   const el = id => document.getElementById(id);
   const foto = () => JSON.stringify(opts.datosPlano());
+  const esDetalle = typeof opts.planoGuardado === 'function';
+  const fotoInicial = foto();  // el plano guardado se dibuja con los datos al abrir
+  const ESPERA_MS = 900;
 
-  let placas = opts.plano ? opts.plano.placas : null;  // null = no hay plano
-  let fotoPlano = opts.plano && opts.plano.alDia ? foto() : null;  // datos del plano que se ve
-  let ocupado = false;
-  let cargando = !!opts.plano;
+  // Plano guardado.
+  let hayGuardado = !!opts.plano;
+  let fotoGuardado = opts.plano && opts.plano.alDia ? foto() : null;
+  let cargandoGuardado = !!opts.plano;
+  // Lo que se ve: null = nada todavía; si no, la foto de los datos dibujados.
+  let fotoMostrada = null;
+  let mostrandoGuardado = false;
+  let calculando = false, generando = false;
+  let numero = 0, controlador = null, temporizador = null;
 
-  function irA(solapa){
-    $(el(solapa === 'diagramas' ? 'solapaDiagramas' : 'solapaCortes')).tab('show');
-  }
-
-  // La barra de abajo ofrece el paso que corresponde a la solapa.
-  function alCambiarSolapa(){
-    const enDiagramas = el('solapaDiagramas').classList.contains('active');
-    el('btnCalcular').hidden = el('calcularAyuda').hidden = enDiagramas;
-    el('btnVolver').hidden = !enDiagramas;
-    const crear = el('btnCrear');
-    if (crear){
-      crear.classList.toggle('btn-primary', enDiagramas);
-      crear.classList.toggle('btn-outline-primary', !enDiagramas);
-    }
-  }
+  const planoAlDia = () => hayGuardado && fotoGuardado === foto();
 
   function refrescar(){
-    const datos = datosDeCorte();
+    const datos = opts.datosPlano();
+    const actual = JSON.stringify(datos);
     el('materialLabel').textContent = datos.con_material ? 'Material' : 'Placa que trae el cliente';
-
-    const hayPlano = placas !== null;
-    const viejo = hayPlano && foto() !== fotoPlano;
-    const falta = ocupado ? '' : faltaParaCalcular(datos);
-    el('btnCalcular').textContent = ocupado ? 'Calculando...' : opts.textoCalcular(hayPlano) + ' →';
-    el('btnCalcular').disabled = ocupado || !!falta;
-    el('calcularAyuda').textContent = falta;
-
     el('cortesCantidad').textContent = `(${datos.cortes.reduce((n, c) => n + c.cantidad, 0)})`;
-    el('diagramasEstado').textContent = ocupado ? '(calculando…)'
-      : viejo ? '⚠ Desactualizado'
-      : hayPlano ? `(${placas} ${placas === 1 ? 'placa' : 'placas'})` : '';
-    el('solapaDiagramas').classList.toggle('desactualizada', viejo && !ocupado);
-    el('solapaDiagramas').disabled = !!opts.esperarCalculo && !hayPlano;
 
-    el('planoDesactualizado').hidden = !viejo;
+    const ocupado = calculando || generando || cargandoGuardado;
+    const alDia = planoAlDia();
+    const estado = el('diagramasEstado');
+    estado.className = '';
+    if (ocupado){
+      estado.textContent = cargandoGuardado ? 'Cargando el plano…' : 'Acomodando piezas…';
+    } else if (fotoMostrada === null){
+      estado.textContent = '';
+    } else if (fotoMostrada !== actual){
+      estado.textContent = 'Esperando que termines de cargar…';
+    } else if (mostrandoGuardado || actual === fotoGuardado){
+      estado.textContent = alDia ? 'Plano guardado' : 'Plano guardado (desactualizado)';
+      if (!alDia) estado.className = 'aviso';
+    } else {
+      estado.textContent = esDetalle ? 'Vista previa, sin guardar' : 'Vista previa';
+      estado.className = 'vista';
+    }
+    el('panelDiagramas').classList.toggle('calculando', calculando || generando);
+    el('panelDiagramas').setAttribute('aria-busy', ocupado ? 'true' : 'false');
+
+    el('planoDesactualizado').hidden = !hayGuardado || alDia || cargandoGuardado;
     const iniciar = el('iniciarCorte');
-    if (iniciar) iniciar.disabled = viejo || !hayPlano || ocupado || cargando;
+    // La guía de sierra y los archivos para la máquina usan el plano guardado:
+    // solo se habilitan si está al día y es lo que se ve.
+    if (iniciar) iniciar.disabled = !alDia || ocupado || fotoMostrada !== actual;
     document.querySelectorAll('.descarga-plano[href*="?"]').forEach(a => {
-      const deshabilitado = viejo || !hayPlano || ocupado;
+      const deshabilitado = !alDia || ocupado;
       a.classList.toggle('disabled', deshabilitado);
       a.setAttribute('aria-disabled', String(deshabilitado));
       a.tabIndex = deshabilitado ? -1 : 0;
     });
-    el('planoVacio').hidden = (hayPlano && !cargando) || (!ocupado && !!el('planoNoCalculable'));
-    el('planoVacio').textContent = cargando ? 'Cargando el diagrama…'
-      : ocupado ? 'Calculando el diagrama…'
-      : 'Todavía no hay diagrama. Volvé a Cortes y tocá "Calcular cortes".';
+    const falta = faltaParaCalcular(datos);
+    el('planoVacio').hidden = fotoMostrada !== null || (!ocupado && !!el('planoNoCalculable'));
+    el('planoVacio').textContent = cargandoGuardado ? 'Cargando el plano…'
+      : ocupado ? 'Acomodando piezas…'
+      : falta ? `${falta} El diagrama aparece acá solo.`
+      : 'Acomodando piezas…';
+    if (opts.alCambiarEstado) opts.alCambiarEstado();
   }
 
-  async function calcular(automatico){
-    if (ocupado) return;
-    const pedida = foto();
-    ocupado = true;
+  // ---- vista previa ----
+  function programar(){
     refrescar();
-    mostrarMensaje('', '');
+    if (opts.bloqueada) return;
+    clearTimeout(temporizador);
+    temporizador = setTimeout(vistaPrevia, ESPERA_MS);
+  }
 
-    let data;
-    try{
-      data = await opts.calcular(automatico);
-    }catch(err){
-      ocupado = false;
+  async function vistaPrevia(){
+    const datos = opts.datosPlano();
+    const actual = JSON.stringify(datos);
+    if (actual === fotoMostrada || generando) return;  // ya se ve esto
+    if (controlador) controlador.abort();
+    controlador = null;
+    if (faltaParaCalcular(datos)){
+      numero++; calculando = false;
+      fotoMostrada = null; mostrandoGuardado = false;
+      el('planoPlacas').innerHTML = ''; el('planoResumen').innerHTML = '';
+      mostrarMensajePlano('', '');
       refrescar();
-      mostrarMensaje('err', err.message || 'No se pudieron calcular los cortes.');
       return;
     }
-    if (!data) return;  // la página se está recargando
-
-    ocupado = cargando = false;
-    placas = data.num_placas;
-    fotoPlano = pedida;
-    mostrarMensajePlano('', '');
-    renderPlano(opts.nombreJpg, data);
-    document.querySelectorAll('.descarga-plano').forEach(a => {
-      a.classList.remove('disabled');
-      a.removeAttribute('aria-disabled');
-      a.removeAttribute('tabindex');
-    });
-    ['planoGuardadoInfo', 'planoNoCalculable'].forEach(id => el(id)?.remove());
+    const n = ++numero;
+    controlador = new AbortController();
+    calculando = true;
     refrescar();
-
-    if (foto() !== pedida){
-      mostrarMensaje('ok', 'El cálculo terminó, pero hiciste cambios mientras tanto. Volvé a calcular para incluirlos.');
-    } else if (!automatico){
-      irA('diagramas');
+    try{
+      const data = await pedirJson('/dashboard/calcular-cortes',
+        {...conJson('POST', datos), signal: controlador.signal}, 'No se pudo armar el diagrama');
+      if (n !== numero) return;  // llegó tarde: ya hay un pedido más nuevo
+      mostrarMensajePlano('', '');
+      renderPlano(opts.nombreJpg, data);
+      el('planoNoCalculable')?.remove();
+      fotoMostrada = actual;
+      mostrandoGuardado = false;
+    }catch(err){
+      if (n !== numero || (err && err.name === 'AbortError')) return;
+      // Ej. una pieza más grande que la placa: se avisa en el diagrama y se
+      // espera al próximo cambio para volver a probar.
+      mostrarMensajePlano('err', err.message || 'No se pudo armar el diagrama.');
+      fotoMostrada = actual;
+      mostrandoGuardado = false;
+      el('planoPlacas').innerHTML = '';
+      el('planoResumen').innerHTML = '';
+    }finally{
+      if (n === numero){ calculando = false; refrescar(); }
     }
   }
 
-  // Muestra las placas del último cálculo sin tener que recalcular.
+  // ---- plano guardado (detalle) ----
   async function mostrarGuardado(){
     try{
       const data = await opts.planoGuardado();
-      if (!cargando) return;  // mientras tanto se recalculó: manda lo nuevo
-      if (data.placas.length) renderPlano(opts.nombreJpg, data);
-      else mostrarMensajePlano('ok', 'Este plano es anterior a que se guardaran los gráficos. Los archivos se pueden descargar; para ver el gráfico hay que volver a calcularlo.');
+      if (!cargandoGuardado) return;  // mientras tanto llegó algo más nuevo
+      if (data.placas.length){
+        renderPlano(opts.nombreJpg, data);
+        fotoMostrada = fotoInicial;
+        mostrandoGuardado = true;
+      } else {
+        mostrarMensajePlano('ok', 'Este plano es anterior a que se guardaran los gráficos. Los archivos se pueden descargar; el gráfico aparece al cambiar algo o al actualizar el plano.');
+      }
     }catch(err){
-      if (!cargando) return;
+      if (!cargandoGuardado) return;
       mostrarMensajePlano('err', 'No se pudo cargar el gráfico guardado. Recargá la página.');
     }
-    cargando = false;
+    cargandoGuardado = false;
     refrescar();
   }
 
-  // Agrupa los cambios seguidos (ej. al escribir) en un solo refresco.
-  let pendiente = null;
-  const programar = () => {
-    clearTimeout(pendiente);
-    pendiente = setTimeout(refrescar, 120);
-  };
+  // Genera y guarda el plano con lo que está guardado del pedido. Lanza un
+  // Error con un texto para mostrar si no se pudo.
+  async function generarPlano(automatico){
+    if (!opts.generar) return;
+    const pedida = foto();
+    clearTimeout(temporizador);
+    if (controlador) controlador.abort();
+    numero++; calculando = false;
+    generando = true;
+    refrescar();
+    try{
+      const data = await opts.generar(automatico);
+      cargandoGuardado = false;
+      hayGuardado = true;
+      fotoGuardado = pedida;
+      mostrarMensajePlano('', '');
+      renderPlano(opts.nombreJpg, data);
+      fotoMostrada = pedida;
+      mostrandoGuardado = true;
+      document.querySelectorAll('.descarga-plano').forEach(a => {
+        a.classList.remove('disabled');
+        a.removeAttribute('aria-disabled');
+        a.removeAttribute('tabindex');
+      });
+      ['planoGuardadoInfo', 'planoNoCalculable'].forEach(id => el(id)?.remove());
+      return data;
+    }finally{
+      generando = false;
+      refrescar();
+      if (foto() !== fotoMostrada) programar();  // hubo cambios mientras tanto
+    }
+  }
+
   document.addEventListener('input', programar);
   document.addEventListener('change', programar);
   // Agregar, quitar o importar piezas vuelve a dibujar la tabla.
   new MutationObserver(programar).observe(document.querySelector('#tablaLineas tbody'), {childList: true});
 
-  el('btnCalcular').addEventListener('click', () => calcular(false));
-  el('btnVolver').addEventListener('click', () => irA('cortes'));
-  $('#solapas button').on('shown.bs.tab', () => {
-    alCambiarSolapa();
-    el('solapas').scrollIntoView({block: 'nearest'});
-  });
-
-  alCambiarSolapa();
   refrescar();
   if (opts.plano) mostrarGuardado();
-
-  // Recién creado desde Nueva solicitud: se abre en Diagramas. Se quita de la
-  // URL para que al recargar decida el servidor.
-  if (location.hash === '#diagramas'){
-    history.replaceState(null, '', location.pathname + location.search);
-    if (opts.plano || opts.automatico) irA('diagramas');
+  // Recién creado desde Nueva solicitud: la dirección trae #diagramas. Ya no
+  // hace falta (el diagrama está siempre a la vista).
+  if (location.hash === '#diagramas') history.replaceState(null, '', location.pathname + location.search);
+  if (opts.automatico){
+    generarPlano(true).catch(err => mostrarMensajePlano('err', err.message || 'No se pudo calcular el plano.'));
+  } else if (!opts.plano && !opts.bloqueada && !el('planoNoCalculable')){
+    vistaPrevia();
   }
-  if (opts.automatico) calcular(true);
 
-  return {irA};
+  return {generarPlano, planoAlDia};
 }
 
 // ---------------------------------------------------------------- diagrama

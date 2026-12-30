@@ -11,6 +11,10 @@
 <div class="card shadow-sm mb-2">
   <div class="card-body">
     <form id="formCliente" class="cliente-campos" novalidate>
+      <div class="campo-trabajo">
+        <label for="titulo">Nombre del trabajo</label>
+        <input type="text" class="form-control" id="titulo" maxlength="80" autocomplete="off" placeholder="Ej.: Placard del dormitorio">
+      </div>
       <div class="campo-nombre">
         <label for="contacto">Nombre y apellido *</label>
         <input type="text" class="form-control" id="contacto" autocomplete="off" autofocus>
@@ -30,7 +34,8 @@
       <button type="submit" class="btn btn-outline-secondary btn-sm">Listo</button>
     </form>
     <div class="pedido-resumen" id="clienteResumen" hidden>
-      <strong id="resumenNombre"></strong>
+      <strong id="resumenTitulo"></strong>
+      <span id="resumenNombre"></span>
       <span id="resumenTelefono"></span>
       <span id="resumenFecha"></span>
       <button type="button" class="btn btn-outline-secondary btn-sm ml-auto" id="btnEditarCliente">Editar</button>
@@ -38,14 +43,13 @@
   </div>
 </div>
 
-{# ── 2. Cortes y diagramas ── #}
-{% include "_solapas.html" %}
+{# ── 2. Cortes y diagrama, en la misma pantalla ── #}
+{% include "_cortes_y_diagrama.html" %}
 
 <div class="pedido-acciones">
   <div id="msgBox" class="d-none" role="status"></div>
   <div class="pedido-acciones-botones">
-    <button type="button" class="btn btn-outline-primary btn-sm" id="btnCrear">Crear solicitud</button>
-    {% include "_acciones_solapa.html" %}
+    <button type="button" class="btn btn-primary btn-sm" id="btnCrear">Crear solicitud</button>
   </div>
 </div>
 </div>
@@ -76,6 +80,7 @@ const tablaLineas = PanelLineas.crear({
 // ---------------------------------------------------------------- cliente
 function datosCliente(){
   return {
+    titulo: campo('titulo').value.trim() || null,
     contacto: campo('contacto').value.trim(),
     telefono: campo('telefono').value.trim(),
     email: campo('email').value.trim() || null,
@@ -98,6 +103,8 @@ function cerrarCliente(){
     return false;
   }
   mostrarMensaje('', '');
+  campo('resumenTitulo').textContent = c.titulo || '';
+  campo('resumenTitulo').hidden = !c.titulo;
   campo('resumenNombre').textContent = c.contacto;
   campo('resumenTelefono').textContent = c.telefono;
   campo('resumenFecha').textContent = c.fecha ? c.fecha.split('-').reverse().join('/') : '';
@@ -112,14 +119,10 @@ campo('formCliente').addEventListener('submit', (e) => {
   if (cerrarCliente()) campo('material').focus();
 });
 
-// ---------------------------------------------------------------- calcular (sin guardar)
-const pedido = iniciarPedido({
+// ---------------------------------------------------------------- diagrama (vista previa, sin guardar)
+iniciarPedido({
   nombreJpg: 'nueva-solicitud',
-  plano: null,
-  esperarCalculo: true,
   datosPlano: datosDeCorte,
-  textoCalcular: hayPlano => hayPlano ? 'Recalcular cortes' : 'Calcular cortes',
-  calcular: () => pedirJson('/dashboard/calcular-cortes', conJson('POST', datosDeCorte()), 'No se pudieron calcular los cortes'),
 });
 
 // ---------------------------------------------------------------- crear
@@ -130,7 +133,6 @@ campo('btnCrear').addEventListener('click', async () => {
     : !datos.tipo_corte ? 'Elegí el tipo de corte.'
     : !datos.cortes.length ? 'Cargá al menos un corte.' : '';
   if (falta){
-    pedido.irA('cortes');
     mostrarMensaje('err', falta);
     return;
   }
@@ -139,7 +141,7 @@ campo('btnCrear').addEventListener('click', async () => {
   btn.textContent = 'Creando...';
   try{
     const data = await pedirJson('/dashboard/solicitudes', conJson('POST', datos), 'Ocurrió un error');
-    location.href = `/dashboard/solicitudes/${data.id}#diagramas`;
+    location.href = `/dashboard/solicitudes/${data.id}`;
   }catch(err){
     mostrarMensaje('err', err.message || 'No se pudo crear la solicitud.');
     btn.disabled = false;

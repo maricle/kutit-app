@@ -11,18 +11,19 @@
     {% endif %}
     <div class="form-group">
       <label for="buscar" class="sr-only">Buscar por nombre, teléfono o número de pedido</label>
-      <input type="search" class="form-control" id="buscar" autocomplete="off" placeholder="Buscar por nombre, teléfono o número de pedido">
+      <input type="search" class="form-control" id="buscar" autocomplete="off" placeholder="Buscar por cliente, trabajo, teléfono o número de pedido">
     </div>
     <div class="table-responsive">
       <table class="table table-sm table-hover mb-0" id="tablaHistorial">
         <thead>
-          <tr><th>Pedido</th><th>Fecha</th><th>Cliente</th><th>Teléfono</th><th>Material</th><th>Estado</th><th></th></tr>
+          <tr><th>Pedido</th><th>Fecha</th><th>Trabajo</th><th>Cliente</th><th>Teléfono</th><th>Material</th><th>Estado</th><th></th></tr>
         </thead>
         <tbody>
           {% for s in solicitudes %}
-          <tr data-texto="{{ s.contacto }} #{{ s.id }}" data-telefono="{{ s.telefono_digitos }}">
+          <tr data-texto="{{ s.contacto }} {{ s.titulo }} #{{ s.id }}" data-telefono="{{ s.telefono_digitos }}">
             <td>#{{ s.id }}</td>
             <td class="text-nowrap">{{ s.creado_en.strftime('%d/%m/%Y') if s.creado_en else '' }}</td>
+            <td><a href="/dashboard/solicitudes/{{ s.id }}">{{ s.titulo }}</a></td>
             <td><a href="/dashboard/historial?pedido={{ s.id }}" title="Ver solo los pedidos de este cliente">{{ s.contacto }}</a></td>
             <td class="text-nowrap">{{ s.telefono }}</td>
             <td>{{ s.material or '-' }}{{ ' (placa del cliente)' if not s.con_material }}</td>

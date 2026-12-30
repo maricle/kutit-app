@@ -124,6 +124,10 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
 }
 .panel-produccion .orden-meta i{ flex:none; width:12px; font-size:.68rem; text-align:center; }
 .panel-produccion .orden-cliente{ margin-right:4px; color:var(--panel-texto); }
+/* Nombre del trabajo y del cliente: llevan al detalle del pedido. */
+.panel-produccion .orden-enlace, .panel-produccion .orden-titulo a{ color:inherit; text-decoration:none; }
+.panel-produccion .orden-enlace:hover, .panel-produccion .orden-titulo a:hover{ text-decoration:underline; color:inherit; }
+.panel-produccion .orden-enlace:focus-visible, .panel-produccion .orden-titulo a:focus-visible{ outline:2px solid #0a6cff; outline-offset:2px; border-radius:2px; }
 .panel-produccion .orden-pie{
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; margin-top:4px;
 }
@@ -202,7 +206,7 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
 .cliente-campos, .barra-corte{ display:flex; flex-wrap:wrap; align-items:flex-end; gap:6px 10px; }
 .cliente-campos[hidden], .pedido-resumen[hidden]{ display:none; }
 .campo-nombre{ flex:0 1 210px; } .campo-telefono{ flex:0 1 150px; } .campo-email{ flex:0 1 200px; }
-.campo-fecha{ flex:0 1 145px; } .campo-canto{ flex:0 1 165px; }
+.campo-fecha{ flex:0 1 145px; } .campo-canto{ flex:0 1 165px; } .campo-trabajo{ flex:1 1 100%; max-width:440px; }
 .barra-corte #material{ width:230px; max-width:100%; }
 .barra-corte #tipoCorte{ width:140px; }
 .barra-corte{ margin-bottom:10px; }
@@ -213,17 +217,33 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
 .pedido-resumen, .pedido-descargas, .pedido-acciones-botones{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
 .pedido-descargas, .pedido-acciones-botones{ gap:8px; }
 .descarga-plano.disabled{ background:#eee; }
-/* Solapas: la activa se une con el panel de abajo */
 /* Un mensaje largo no tiene que tapar los cortes: se desplaza adentro */
 .pedido-acciones #msgBox{ max-height:25vh; overflow-y:auto; white-space:pre-line; }
-.pedido-solapas{ border-bottom:0; }
-.pedido-solapas .nav-link{ background:none; color:#555; padding:6px 16px; font-weight:600; }
-.pedido-solapas .nav-link.active{ background:#fff; color:var(--negro); border-color:#e3e6f0 #e3e6f0 #fff; border-top:3px solid var(--amarillo); }
-.pedido-solapas .nav-link:disabled{ color:#767676; cursor:not-allowed; }
-.pedido-solapas .nav-link span{ font-weight:400; }
-.pedido-solapas .nav-link.desactualizada span{ color:#8a5a00; font-weight:600; }
-.pedido-paneles{ border-top-left-radius:0; }
-.accion-solapa{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-left:auto; }
+
+/* Cortes y diagrama en la misma pantalla (templates/_cortes_y_diagrama.html).
+   Con lugar, el diagrama va a la derecha y queda fijo al bajar por la tabla. */
+.pedido-trabajo{ display:grid; gap:8px; grid-template-columns:minmax(0,1fr); margin-bottom:8px; }
+.pedido-trabajo > .card{ margin-bottom:0; }
+.pedido-titulo{ font-size:.95rem; font-weight:700; color:var(--negro); margin:0 0 8px; }
+.pedido-titulo span{ font-weight:400; color:#666; }
+.pedido-diagrama{ position:relative; }
+.pedido-diagrama-cabecera{ display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; }
+.pedido-diagrama-cabecera .pedido-titulo{ margin-bottom:6px; }
+#diagramasEstado{ margin-left:auto; color:#666; }
+#diagramasEstado.vista{ color:#5a4a00; background:#fff3bf; border-radius:3px; padding:0 6px; }
+#diagramasEstado.aviso{ color:#8a5a00; font-weight:600; }
+/* Mientras calcula: una línea amarilla va y viene, como el cabezal. */
+.pedido-progreso{ position:absolute; top:0; left:0; right:0; height:3px; overflow:hidden; border-radius:.35rem .35rem 0 0; }
+.pedido-diagrama.calculando .pedido-progreso::after{
+  content:""; position:absolute; top:0; bottom:0; left:0; width:34%; background:var(--amarillo);
+  animation:recorrido-cabezal 1s ease-in-out infinite alternate;
+}
+@keyframes recorrido-cabezal{ from{ transform:translateX(0); } to{ transform:translateX(194%); } }
+#planoResumen, #planoPlacas{ transition:opacity .2s; }
+.pedido-diagrama.calculando #planoResumen, .pedido-diagrama.calculando #planoPlacas{ opacity:.45; }
+@media (prefers-reduced-motion:reduce){
+  .pedido-diagrama.calculando .pedido-progreso::after{ animation:none; width:100%; opacity:.7; }
+}
 
 /* Diagramas: dos placas por fila en la computadora, una en pantallas chicas */
 .diagrama-cabecera{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:8px 16px; margin-bottom:8px; }
@@ -235,6 +255,13 @@ table thead th{ background: var(--negro); color: var(--amarillo); }
 @media (min-width:992px){
   .placas-diagrama{ grid-template-columns:repeat(2,minmax(0,1fr)); }
   .placas-diagrama.una-placa{ grid-template-columns:minmax(0,900px); }
+}
+/* Computadora: cortes a la izquierda, diagrama a la derecha (una placa por
+   fila). El alto deja lugar a la barra de acciones de abajo. */
+@media (min-width:1200px){
+  .pedido-trabajo{ grid-template-columns:minmax(0,1fr) minmax(340px,38%); align-items:start; }
+  .pedido-diagrama{ position:sticky; top:8px; max-height:calc(100vh - 76px); overflow-y:auto; }
+  .pedido-trabajo .placas-diagrama, .pedido-trabajo .placas-diagrama.una-placa{ grid-template-columns:minmax(0,1fr); }
 }
 /* SB Admin 2 le pone overflow-x:hidden a este contenedor, y eso anula
    position:sticky adentro. `clip` recorta igual sin ese efecto, pero hay

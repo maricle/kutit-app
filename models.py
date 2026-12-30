@@ -5,6 +5,16 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 import formas
 
+TITULO_MAX = 80
+
+
+def _limpiar_titulo(valor):
+    """Nombre del trabajo: sin espacios de más y cortado a TITULO_MAX.
+    Vacío queda en "" (al editar, borra el nombre; al crear, se guarda vacío)."""
+    if valor is None:
+        return None
+    return " ".join(str(valor).split())[:TITULO_MAX]
+
 
 class ContornoForma(BaseModel):
     puntos: list[tuple[float, float]] = Field(min_length=3, max_length=20000)
@@ -70,6 +80,9 @@ class FilaCorte(BaseModel):
 class SolicitudCorteIn(BaseModel):
     contacto: str
     telefono: str
+    # Nombre del trabajo, opcional ("Placard del dormitorio").
+    titulo: Optional[str] = None
+    _titulo = field_validator("titulo")(_limpiar_titulo)
     email: Optional[str] = None
     fecha: Optional[str] = None
     con_material: bool = True
@@ -89,6 +102,8 @@ class SolicitudCorteIn(BaseModel):
 
 class SolicitudCorteUpdate(BaseModel):
     contacto: Optional[str] = None
+    titulo: Optional[str] = None
+    _titulo = field_validator("titulo")(_limpiar_titulo)
     telefono: Optional[str] = None
     email: Optional[str] = None
     fecha: Optional[str] = None
@@ -102,13 +117,16 @@ class SolicitudCorteUpdate(BaseModel):
 
 
 class CalculoCortesIn(BaseModel):
-    """Lo necesario para calcular el diagrama sin guardar la solicitud."""
+    """Lo necesario para calcular el diagrama sin guardar la solicitud (Nueva
+    solicitud y la vista previa del detalle). `espesor_canto_mm` vacío = el de
+    Configuración, igual que en el plano guardado."""
 
     con_material: bool = True
     material: Optional[str] = None
     material_id: Optional[int] = None
     material_manual_id: Optional[int] = None
     tipo_corte: TipoCorte
+    espesor_canto_mm: Optional[float] = Field(default=None, ge=0)
     cortes: list[FilaCorte]
 
 

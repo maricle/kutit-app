@@ -108,6 +108,18 @@ class PanelDeProduccion(unittest.TestCase):
             self.assertIn(texto, tarjeta)
         self.assertNotIn("<b>Ana</b>", tarjeta)
 
+    def test_el_nombre_del_trabajo_es_el_titulo(self):
+        self.assertEqual(self.titulo(titulo="Placard del dormitorio"), "Placard del dormitorio")
+        self.assertEqual(self.titulo(titulo="Cartel", tipo_corte="laser"), "Cartel (láser)")
+        # Sin nombre (o solo espacios) se arma con el material, como antes.
+        self.assertEqual(self.titulo(titulo="   ", material="MDF 15 mm"), "Corte MDF 15 mm")
+
+    def test_el_nombre_y_el_cliente_llevan_al_detalle(self):
+        self.agregar(contacto="Ana", titulo="Placard")
+        tarjeta = self.columnas()["por_hacer"]
+        self.assertIn('<a class="d-block" href="/dashboard/solicitudes/222">Placard</a>', tarjeta)
+        self.assertIn('<a href="/dashboard/solicitudes/222" class="orden-cliente orden-enlace">Ana</a>', tarjeta)
+
     def test_las_canceladas_muestran_el_motivo(self):
         self.agregar(estado="cancelada", motivo_cancelacion="Cambió de idea")
         self.agregar(estado="cancelada", motivo_cancelacion=None)
@@ -149,6 +161,21 @@ class PanelDeProduccion(unittest.TestCase):
     def test_una_fecha_escrita_de_otra_forma_se_muestra_como_esta(self):
         self.agregar(fecha="a convenir")
         self.assertIn("<span>a convenir</span>", self.columnas()["por_hacer"])
+
+
+class NombreDelTrabajo(unittest.TestCase):
+    """El nombre del trabajo es opcional: se guarda sin espacios de más y
+    cortado a 80 caracteres."""
+
+    def test_se_limpia_y_se_corta(self):
+        from models import SolicitudCorteIn, SolicitudCorteUpdate, TITULO_MAX
+        datos = SolicitudCorteIn(contacto="Ana", telefono="1", titulo="  Placard   del dormitorio ")
+        self.assertEqual(datos.titulo, "Placard del dormitorio")
+        self.assertEqual(len(SolicitudCorteIn(contacto="Ana", telefono="1", titulo="x" * 200).titulo), TITULO_MAX)
+        self.assertIsNone(SolicitudCorteIn(contacto="Ana", telefono="1").titulo)
+        # Al editar, vacío borra el nombre y None no lo toca.
+        self.assertEqual(SolicitudCorteUpdate(titulo="   ").titulo, "")
+        self.assertIsNone(SolicitudCorteUpdate().titulo)
 
 
 if __name__ == "__main__":

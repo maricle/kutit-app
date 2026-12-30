@@ -59,13 +59,6 @@ class PaginaInterna(unittest.TestCase):
         self.assertIn('id="planoDesactualizado"', html)
         return 'id="planoDesactualizado" hidden' not in html
 
-    def solapa_abierta(self, html):
-        abiertas = re.findall(r'class="nav-link active" id="(\w+)"', html)
-        paneles = re.findall(r'class="tab-pane card-body show active" id="(\w+)"', html)
-        self.assertEqual(len(abiertas), 1)
-        self.assertEqual([p.replace("panel", "solapa") for p in paneles], abiertas)
-        return abiertas[0]
-
     def calcular(self):
         self.assertEqual(self.client.post("/dashboard/solicitudes/7/plano").status_code, 200)
 
@@ -157,17 +150,31 @@ class DetalleInterno(PaginaInterna):
         self.assertNotIn("automatico: true", html)
         self.assertTrue(self.avisa_que_es_viejo(html))
 
-    def test_se_abre_en_diagramas_solo_si_el_plano_esta_al_dia(self):
-        self.assertEqual(self.solapa_abierta(self.pagina()), "solapaCortes")  # sin plano
+    def test_la_pagina_dice_si_el_plano_guardado_esta_al_dia(self):
         self.calcular()
         html = self.pagina()
-        self.assertEqual(self.solapa_abierta(html), "solapaDiagramas")
         self.assertFalse(self.avisa_que_es_viejo(html))
         self.assertRegex(html, r'plano: \{"alDia": true, "placas": \d+\}')
         self.base.solicitud["cortes"][0]["cantidad"] = 5
         html = self.pagina()
-        self.assertEqual(self.solapa_abierta(html), "solapaCortes")
+        self.assertTrue(self.avisa_que_es_viejo(html))
         self.assertIn('"alDia": false', html)
+
+    def test_cortes_y_diagrama_en_la_misma_pantalla(self):
+        html = self.pagina()
+        self.assertIn('id="tablaLineas"', html)
+        self.assertIn('id="panelDiagramas"', html)
+        self.assertNotIn('role="tablist"', html)  # ya no hay solapas
+        self.assertIn('id="btnActualizarPlano"', html)
+        self.assertIn("bloqueada: BLOQUEADA", html)
+        self.assertIn("const BLOQUEADA = false;", html)
+
+    def test_terminado_no_tiene_vista_previa_ni_botones_de_guardar(self):
+        self.base.solicitud["etapa_produccion"] = "terminado"
+        html = self.pagina()
+        self.assertIn("const BLOQUEADA = true;", html)
+        self.assertNotIn('id="btnGuardar"', html)
+        self.assertNotIn('id="btnActualizarPlano"', html)
 
     def test_cancelado_no_se_calcula_solo(self):
         self.base.solicitud["estado"] = "cancelada"
@@ -282,6 +289,21 @@ class TipoDeCorte(PaginaInterna):
         odoo.assert_not_called()
         self.assertEqual(self.base.guardados, 0)
 
+    def test_la_vista_previa_usa_el_espesor_de_canto_del_pedido(self):
+        original = main.optimizador.calcular_resultado
+        recibidos = []
+
+        def calcular(*args, **kwargs):
+            recibidos.append(kwargs["espesor_canto_mm"])
+            return original(*args, **kwargs)
+
+        with mock.patch.object(main.optimizador, "calcular_resultado", calcular):
+            self.assertEqual(self.calcular_sin_guardar(espesor_canto_mm=2).status_code, 200)
+            self.assertEqual(self.calcular_sin_guardar().status_code, 200)
+        self.assertEqual(recibidos[0], 2.0)
+        self.assertNotEqual(recibidos[1], 2.0)  # vacío = el de Configuración
+        self.assertEqual(self.calcular_sin_guardar(espesor_canto_mm=-1).status_code, 422)
+
     def test_hay_que_elegir_un_tipo_de_corte_valido(self):
         for tipo in (None, "", "sierra"):
             self.assertEqual(self.calcular_sin_guardar(tipo_corte=tipo).status_code, 422)
@@ -314,10 +336,10 @@ class TipoDeCorte(PaginaInterna):
         self.assertEqual(self.opcion_elegida(html)[1], "MDF Blanco 18 1830 x 2750")
         self.assertRegex(html, r'<option value="vertical"\s+selected>Sierra vertical</option>')
         self.assertNotIn("Elegí el tipo…", html)
-        self.assertEqual(self.solapa_abierta(html), "solapaCortes")
-        self.assertRegex(html, r'aria-selected="false" disabled>2 Diagramas')
+        self.assertIn('id="panelDiagramas"', html)  # el diagrama está siempre a la vista
+        self.assertNotIn("solapaDiagramas", html)
         self.assertNotIn("descarga-plano", html)
-        self.assertRegex(html, r'id="btnCalcular" disabled')
+        self.assertNotIn('id="btnCalcular"', html)  # se calcula solo
 
     def test_el_formulario_publico_permite_vertical_o_router(self):
         recibido = {}
@@ -398,7 +420,8 @@ class Historial(unittest.TestCase):
     def pedidos(self, **params):
         res = self.client.get("/dashboard/historial", params=params)
         self.assertEqual(res.status_code, 200)
-        return re.findall(r'href="/dashboard/solicitudes/(\d+)"', res.text)
+        # Cada fila enlaza el detalle dos veces (el trabajo y "Ver").
+        return list(dict.fromkeys(re.findall(r'href="/dashboard/solicitudes/(\d+)"', res.text)))
 
     def test_muestra_todos(self):
         self.assertEqual(self.pedidos(), ["3", "2", "1"])
