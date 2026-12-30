@@ -1,255 +1,269 @@
-"""Exportación de la orden de corte a PDF. Portado de Kutit Adrian
-(kutit_kleba/src/kutit/pdf_export.py), sin cambios de lógica.
-
-1. Página de cabecera: datos de la orden, tabla de cortes (código, nombre,
-   medidas, cantidad) y las dos formas de facturar (metro lineal / cantidad
-   de cortes), más los metros de tapacanto a pedir.
-2. Una página por placa, reutilizando `visualizacion.dibujar_placa`.
-
-Se arma con `matplotlib.backends.backend_pdf.PdfPages` para no sumar una
-librería de PDF aparte.
-"""
-
+"""Una hoja por placa y, solo en el operativo, el detalle de piezas al final."""
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 from . import colores
-from .modelos import Config, Resultado
-from .resumen import agrupar_cortes_principales, cantidad_cortes, metros_lineales_canto, metros_lineales_corte
+from .modelos import Resultado
+from .seccionadora import por_material
 from .visualizacion import dibujar_placa
 
-_ANCHO_MAX_NOMBRE = 22
-_X0, _X1 = 0.06, 0.94
-
-
-def _linea_h(ax, y: float, x0: float = _X0, x1: float = _X1, **kw) -> None:
-    ax.plot([x0, x1], [y, y], color="black", linewidth=kw.pop("linewidth", 0.6), **kw)
-
-
-def _tabla_cortes(ax, y0: float, resultado: Resultado) -> float:
-    from matplotlib.colors import to_rgba
-    from matplotlib.patches import Rectangle
-
-    x_codigo, x_nombre, x_medidas, x_cant = _X0, 0.20, 0.52, 0.76
-    columnas = (x_codigo, x_nombre, x_medidas, x_cant, _X1)
-    alto_header = 0.032
-    alto_fila = 0.030
-
-    y = y0
-    ax.text(_X0, y, "Cortes", fontsize=13, fontweight="bold")
-    y -= 0.028
-
-    y_top = y
-    ax.add_patch(Rectangle((_X0, y_top - alto_header), _X1 - _X0, alto_header, facecolor="#EEEEEE", edgecolor="none", zorder=1))
-    y_texto = y_top - alto_header * 0.68
-    for x, titulo in zip(columnas[:-1], ("CÓDIGO", "NOMBRE", "MEDIDAS", "#")):
-        ax.text(x + 0.008, y_texto, titulo, fontsize=9.5, fontweight="bold", zorder=2)
-    y = y_top - alto_header
-
-    grupos = agrupar_cortes_principales(resultado)
-    filas_mostradas = 0
-    for indice, grupo in enumerate(grupos):
-        if y - alto_fila < 0.06:
-            ax.text(_X0 + 0.008, y - alto_fila * 0.68, f"… y {len(grupos) - indice} corte(s) más", fontsize=8)
-            y -= alto_fila
-            break
-
-        nombre = grupo.nombre
-        if len(nombre) > _ANCHO_MAX_NOMBRE:
-            nombre = nombre[: _ANCHO_MAX_NOMBRE - 1] + "…"
-
-        y_texto = y - alto_fila * 0.68
-        ax.add_patch(
-            Rectangle(
-                (x_codigo + 0.008, y_texto - 0.004), 0.014, 0.014,
-                facecolor=to_rgba(grupo.color_hex, colores.ALPHA_GRUPO), edgecolor="black", linewidth=0.4, zorder=2,
-            )
-        )
-        ax.text(x_codigo + 0.030, y_texto, grupo.codigo, fontsize=9.5, fontweight="bold", zorder=2)
-        ax.text(x_nombre + 0.008, y_texto, nombre, fontsize=9.5, zorder=2)
-        ax.text(x_medidas + 0.008, y_texto, f"{grupo.largo:g}x{grupo.ancho:g}", fontsize=9.5, zorder=2)
-        ax.text(x_cant + 0.008, y_texto, f"{grupo.cantidad} UNI", fontsize=9.5, zorder=2)
-        y -= alto_fila
-        filas_mostradas += 1
-
-    y_fin = y
-
-    _linea_h(ax, y_top)
-    _linea_h(ax, y_top - alto_header)
-    for i in range(filas_mostradas):
-        _linea_h(ax, y_top - alto_header - alto_fila * (i + 1), linewidth=0.4)
-    for x in columnas:
-        ax.plot([x, x], [y_fin, y_top], color="black", linewidth=0.6)
-
-    return y_fin - 0.02
-
-
-def _tabla_metricas(ax, y0: float, resultado: Resultado) -> float:
-    filas = (
-        ("Metros Lineales", f"{metros_lineales_corte(resultado):.2f}", "mts"),
-        ("Cantidad de Cortes", f"{cantidad_cortes(resultado)}", "Unidades"),
-        ("Metros de Tapacantos", f"{metros_lineales_canto(resultado):.2f}", "mts"),
-    )
-    x_label, x_valor, x_unidad = _X0, 0.42, 0.56
-    columnas = (x_label, x_valor, x_unidad, 0.70)
-    alto_fila = 0.032
-
-    y = y0
-    for etiqueta, valor, unidad in filas:
-        y_texto = y - alto_fila * 0.68
-        ax.text(x_label + 0.008, y_texto, etiqueta, fontsize=10, fontweight="bold")
-        # Número alineado a la derecha contra el borde derecho de su propia
-        # columna (antes se anclaba en el borde izquierdo y se metía en la
-        # columna de la etiqueta).
-        ax.text(x_unidad - 0.012, y_texto, valor, fontsize=10, ha="right")
-        ax.text(x_unidad + 0.008, y_texto, unidad, fontsize=10)
-        y -= alto_fila
-
-    for i in range(len(filas) + 1):
-        _linea_h(ax, y0 - alto_fila * i, x0=x_label, x1=columnas[-1], linewidth=0.4)
-    for x in columnas:
-        ax.plot([x, x], [y, y0], color="black", linewidth=0.4)
-
-    nota_y = y - 0.02
-    ax.text(
-        _X0, nota_y,
-        "Las dos primeras filas son las dos formas de facturar el corte: por metro "
-        "lineal cortado, o por cantidad de cortes.",
-        fontsize=7.5, color="#555555", style="italic",
-    )
-    return nota_y - 0.03
+_A4 = (210 / 25.4, 297 / 25.4)
 
 
 def _recortar(texto: str, maximo: int) -> str:
     return texto if len(texto) <= maximo else texto[: maximo - 1] + "…"
 
 
-def _encabezado_empresa(fig, ax, empresa: dict | None) -> None:
-    """Logo + nombre/teléfono/dirección de la empresa arriba a la izquierda
-    (cargados en Configuración → Datos de la empresa). Sin datos ni logo,
-    no dibuja nada."""
-    empresa = empresa or {}
-    x_texto = _X0
+def _logo(fig, imagen, izquierda):
+    # Coordenadas físicas independientes de la orientación de la hoja A4.
+    alto = 20 / (25.4 * fig.get_figheight())
+    ancho = 20 * imagen.shape[1] / imagen.shape[0] / (25.4 * fig.get_figwidth())
+    if ancho > .17:
+        alto *= .17 / ancho
+        ancho = .17
+    arriba = 1 - 10 / (25.4 * fig.get_figheight())
+    caja = fig.add_axes((izquierda, arriba - alto, ancho, alto))
+    caja.imshow(imagen, interpolation="none")
+    caja.axis("off")
+    return izquierda + ancho + .018
 
-    logo = empresa.get("logo")
-    if logo:
-        import matplotlib.image as mpimg
 
-        try:
-            imagen = mpimg.imread(io.BytesIO(logo), format="png")
-        except Exception:  # logo corrupto: el PDF sale igual, sin logo
-            imagen = None
-        if imagen is not None:
-            # Caja máxima de 0.17 × 0.075 (fracción de página), respetando la
-            # proporción del logo; la hoja A4 es más alta que ancha, por eso
-            # se corrige con la relación de aspecto de la figura.
-            alto_px, ancho_px = imagen.shape[0], imagen.shape[1]
-            aspecto_fig = fig.get_figwidth() / fig.get_figheight()
-            caja_w, caja_h = 0.17, 0.075
-            w = caja_w
-            h = w * (alto_px / ancho_px) * aspecto_fig
-            if h > caja_h:
-                h = caja_h
-                w = h * (ancho_px / alto_px) / aspecto_fig
-            ax_logo = fig.add_axes((_X0, 0.985 - h, w, h))
-            ax_logo.imshow(imagen)
-            ax_logo.axis("off")
-            x_texto = _X0 + w + 0.02
-
+def _lineas_trabajo(titulo, ancho_pt):
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.textpath import TextToPath
+    fuente = FontProperties(size=11, weight="bold")
+    medidor = TextToPath()
+    texto = _recortar(" ".join(titulo.split()), 150)
     lineas = []
-    if empresa.get("nombre"):
-        lineas.append((_recortar(empresa["nombre"], 34), 11.5, "bold", "black"))
-    if empresa.get("telefono"):
-        lineas.append((_recortar(f"Tel.: {empresa['telefono']}", 40), 9, "normal", "#333333"))
-    if empresa.get("direccion"):
-        lineas.append((_recortar(empresa["direccion"], 44), 9, "normal", "#333333"))
-    y = 0.968
-    for texto, tamano, peso, color in lineas:
-        ax.text(x_texto, y, texto, fontsize=tamano, fontweight=peso, color=color, va="center")
-        y -= 0.02
+    while texto:
+        n = len(texto)
+        while n > 1 and medidor.get_text_width_height_descent(texto[:n], fuente, False)[0] > ancho_pt:
+            n -= 1
+        if n < len(texto):
+            espacio = texto.rfind(" ", 0, n + 1)
+            if espacio > 0:
+                n = espacio
+        lineas.append(texto[:n])
+        texto = texto[n:].lstrip()
+    return lineas
 
 
-def _pagina_cabecera(
-    fig, resultado: Resultado, config: Config, material: str | None = None, empresa: dict | None = None,
-    para_cliente: bool = False,
-) -> None:
-    ax = fig.add_axes((0, 0, 1, 1))
-    ax.axis("off")
-    ax.set_xlim(0, 1)
-    ax.set_ylim(0, 1)
-
-    _encabezado_empresa(fig, ax, empresa)
-    ax.text(_X1, 0.962, "ORDEN DE CORTE", ha="right", fontsize=20, fontweight="bold")
-    ax.text(_X1, 0.936, "Kutit · optimizador de corte de placas", ha="right", fontsize=9, color="#555555")
-    _linea_h(ax, 0.9, linewidth=0.8)
-
-    datos = [
-        ("Número de orden", config.numero_orden),
-        *([("Material", material)] if material else []),
-        *([("Tipo de corte", config.tipo_corte)] if config.tipo_corte else []),
-        ("Cliente", config.cliente),
-        ("Fecha", config.fecha),
-        ("Placas usadas", f"{resultado.placas_usadas}"),
-        ("Piezas colocadas", f"{resultado.piezas_colocadas} / {resultado.total_piezas}"),
-        ("Aprovechamiento global", f"{resultado.aprovechamiento_global:.1f} %"),
-    ]
-
-    y = 0.86
-    paso = 0.032
-    for etiqueta, valor in datos:
-        ax.text(0.06, y, f"{etiqueta}:", fontsize=11, fontweight="bold")
-        ax.text(0.42, y, str(valor), fontsize=11)
-        y -= paso
-
-    y = _tabla_cortes(ax, y - 0.02, resultado)
-    if not para_cliente:  # metros y cantidad de cortes: datos de facturación internos
-        y = _tabla_metricas(ax, y, resultado)
-
-    ax.text(
-        _X0, max(y, 0.02),
-        "Cantos: azul = 0.45 mm · rojo = 2 mm (siempre opacos). Relleno de pieza: color por\n"
-        "corte, al 50% de transparencia. Sobrante: líneas diagonales grises sobre blanco.",
-        fontsize=7.5, color="#555555",
-    )
+def _rotulo_trabajo(fig, lineas, x, y):
+    if lineas:
+        texto = lineas[0] + ("…" if len(lineas) > 1 else "")
+        fig.text(x, y, f"Trabajo: {texto}", fontsize=11, fontweight="bold", parse_math=False)
 
 
 def generar_pdf_bytes(
     grupos: list[tuple[str | None, Resultado]], empresa: dict | None = None, para_cliente: bool = False,
 ) -> bytes:
-    """Genera el PDF de la orden de corte en memoria y devuelve los bytes.
-
-    `grupos` es una lista de (nombre de material, Resultado): un pedido
-    puede llevar varios materiales (ej. melamina de 18 mm + fondo de
-    5.5 mm), cada uno con su propio nesting. Cada material arranca con su
-    página de cabecera seguida de sus placas, todo en un mismo PDF.
-    `empresa`: {nombre, telefono, direccion, logo (PNG)} para el
-    encabezado — ver _encabezado_empresa.
-    `para_cliente`: misma orden y mismas placas, sin las métricas con las
-    que se factura el corte."""
+    """La orden interna incluye las pasadas y las cantidades de cada placa."""
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
+
+    import matplotlib.image as mpimg
+
+    empresa = empresa or {}
+    predeterminado = Path(__file__).resolve().parents[1] / "static/img/clever-cnc-logo.png"
+    try:
+        imagen = mpimg.imread(io.BytesIO(empresa.get("logo") or predeterminado.read_bytes()), format="png")
+    except (ValueError, OSError, SyntaxError):
+        imagen = mpimg.imread(predeterminado)
 
     buffer = io.BytesIO()
 
     with PdfPages(buffer) as pdf:
         for material, resultado in grupos:
             colores_grupo = colores.asignar_colores_grupo(resultado)
-
-            fig = plt.figure(figsize=(8.27, 11.69))
-            _pagina_cabecera(fig, resultado, resultado.config, material, empresa, para_cliente)
-            pdf.savefig(fig)
-            plt.close(fig)
-
-            for placa in resultado.placas:
-                ancho_fig = 11.69
-                alto_fig = max(6.0, ancho_fig * (placa.ancho / placa.largo) + 1.3)
-                fig, ax = plt.subplots(figsize=(ancho_fig, alto_fig))
-                dibujar_placa(ax, placa, resultado, colores_grupo)
-                if material:
-                    ax.set_title(f"{material}  ·  {ax.get_title()}", fontsize=11, pad=8)
-                fig.tight_layout()
-                pdf.savefig(fig)
-                plt.close(fig)
-
+            cfg = resultado.config
+            trabajo = _lineas_trabajo(cfg.titulo_trabajo, 453 if para_cliente else 390)
+            guias = por_material(resultado) if cfg.vertical and not para_cliente else None
+            for i, placa in enumerate(resultado.placas):
+                fig = plt.figure(figsize=_A4[::-1])
+                try:
+                    guia = guias[i] if guias else {}
+                    densas = sum(p["eje"] == "V" for p in guia.get("pasos", [])) > 26
+                    caja = (.03, .035, .94, .785)
+                    if guia.get("pasos"):
+                        caja = (.113, .115, .774, .618) if densas else (.113, .085, .774, .675)
+                    ax = fig.add_axes(caja)
+                    dibujar_placa(ax, placa, resultado, colores_grupo,
+                                  impresion=True, operativo=not para_cliente)
+                    _cabecera_placa(fig, ax, imagen, cfg, material, trabajo, para_cliente)
+                    if guia.get("pasos"):
+                        _pasadas(ax, guia, cfg, densas)
+                        fig.text(.955, .866, f"{len(guia['pasos'])} cortes · Disco {cfg.kerf:g} mm · Refilado {cfg.margen:g} mm",
+                                 fontsize=10, ha="right")
+                        fig.text(.955, .835, "Cotas desde el borde original, izquierdo e inferior (mm)",
+                                 fontsize=10, ha="right")
+                    pdf.savefig(fig)
+                finally:
+                    plt.close(fig)
+        if not para_cliente and grupos:
+            _detalle_piezas(pdf, grupos, imagen)
     return buffer.getvalue()
+
+
+def _cabecera_placa(fig, ax, imagen, cfg, material, trabajo, cliente):
+    x = _logo(fig, imagen, .045)
+    y = .920
+    nombre = _recortar(cfg.cliente or "-", 48 if cliente else 30)
+    fig.text(x, y, f"Orden #{cfg.numero_orden}   ·   {nombre}",
+             fontsize=13, fontweight="bold", parse_math=False)
+    fig.text(.955, y, cfg.fecha, fontsize=11, ha="right")
+    paso = .029
+    _rotulo_trabajo(fig, trabajo, x, y - paso)
+    fig.text(x, y - 2*paso, _recortar(material or "", 68), fontsize=11, parse_math=False)
+    fig.text(x, y - 3*paso, ax.get_title(), fontsize=11)
+    ax.set_title("")
+
+
+def _pasadas(ax, guia, cfg, densas):
+    """Seguir los orígenes A/B validados, con el mismo orden que Iniciar corte."""
+    bloques = {"Placa": (cfg.margen, cfg.margen, cfg.largo_util, cfg.ancho_util)}
+    tinta = "#204b95"
+    cotas = {"V": [], "H": []}
+    segmentos = []
+    for p in guia.get("pasos", []):
+        x, y, w, h = bloques.pop(p["origen"])
+        d, n = p["medida"], p["numero"]
+        avance = d + cfg.kerf
+        if p["eje"] == "V":
+            a, b = (x, y, d, h), (x+avance, y, w-avance, h)
+            inicio, fin = (x+d, y), (x+d, y+h)
+        else:
+            a, b = (x, y, w, d), (x, y+avance, w, h-avance)
+            inicio, fin = (x, y+d), (x+w, y+d)
+        bloques[f"{n}A"], bloques[f"{n}B"] = a, b
+        ax.plot(*zip(inicio, fin), color=tinta, linewidth=.9, linestyle="--", zorder=8)
+        vertical = p["eje"] == "V"
+        posicion = inicio[0] if vertical else inicio[1]
+        cotas[p["eje"]].append((posicion, n))
+        segmentos.append((p["recorrido"], n, inicio, fin))
+
+    _numeros_interiores(ax, segmentos, tinta)
+    _cotas_externas(ax, cotas, cfg, densas)
+
+
+def _numeros_interiores(ax, segmentos, tinta):
+    """Reservar primero las letras y las pasadas cortas, con menos posiciones posibles."""
+    ax.apply_aspect()
+    escala = ax.bbox.width * 72 / ax.figure.dpi / (ax.get_xlim()[1]-ax.get_xlim()[0])
+    ocupados = [(*texto.get_position(), 7 + 4*(len(texto.get_text())-1)) for texto in ax.texts]
+    ubicaciones = {}
+    for _, n, inicio, fin in sorted(segmentos):
+        dx, dy = fin[0]-inicio[0], fin[1]-inicio[1]
+        radio = 4 + 3*(len(str(n))-1)
+        opciones = []
+        for i in sorted(range(5, 96, 2), key=lambda i: abs(i-23)):
+            x, y = inicio[0]+dx*i/100, inicio[1]+dy*i/100
+            distancia = min((max(abs(x-u)*escala-r-radio, abs(y-v)*escala-13)
+                             for u,v,r in ocupados), default=20)
+            opciones.append((distancia, x, y))
+            if distancia >= 1:
+                break
+        _, x, y = max(opciones)
+        ocupados.append((x, y, radio))
+        ubicaciones[n] = (x, y)
+    for n, (x, y) in sorted(ubicaciones.items()):
+        ax.text(x, y, str(n), fontsize=10, ha="center", va="center", color=tinta, zorder=9,
+                bbox=dict(boxstyle="round,pad=.06", fc="white", ec=tinta, lw=.7))
+
+
+def _cotas_externas(ax, cotas, cfg, densas):
+    """Cota acumulada al inicio del disco desde el borde original de la placa."""
+    ax.apply_aspect()
+    tinta = "#204b95"
+    for eje, valores in cotas.items():
+        vertical = eje == "V"
+        longitud = cfg.placa_largo if vertical else cfg.placa_ancho
+        extension = ax.bbox.width if vertical else ax.bbox.height
+        escala = extension * 72 / ax.figure.dpi / (longitud + .016*max(cfg.placa_largo, cfg.placa_ancho))
+        girar = vertical and densas
+        separacion = 16 if girar or not vertical else 37
+        lados = [[], []]
+        for i, (posicion, n) in enumerate(sorted(valores)):
+            punto = posicion * escala
+            lado = i % 2
+            lados[lado].append((punto, posicion, n))
+        for lado, lista in enumerate(lados):
+            if not lista:
+                continue
+            signo = -1 if lado else 1
+            espacio = min(separacion, longitud*escala / max(1, len(lista)-1))
+            anterior = -espacio
+            for i, (punto, posicion, n) in enumerate(lista):
+                limite = longitud*escala - (len(lista)-1-i)*espacio
+                centro = min(limite, max(punto, anterior+espacio))
+                anterior = centro
+                delta = centro-punto
+                if vertical:
+                    borde = (posicion, 0 if lado else cfg.placa_ancho)
+                    numero, texto = (delta, signo*14), (delta, signo*(39 if girar else 30))
+                else:
+                    borde = (cfg.placa_largo if lado else 0, posicion)
+                    numero, texto = (-signo*16, delta), (-signo*45, delta)
+                ax.annotate(str(n), borde, xytext=numero, textcoords="offset points",
+                            ha="center", va="center", fontsize=10, color=tinta,
+                            bbox=dict(boxstyle="round,pad=.06", fc="white", ec=tinta, lw=.7),
+                            arrowprops=dict(arrowstyle="-|>", color=tinta, lw=.7, shrinkB=0))
+                ax.annotate(f"{posicion:.3f}".rstrip("0").rstrip("."), borde, xytext=texto, textcoords="offset points",
+                            ha="center", va="center", fontsize=10, fontweight="bold", rotation=90 if girar else 0)
+
+
+def _detalle_piezas(pdf, grupos, imagen):
+    """Consolidar las cantidades de todas las placas sin mezclar materiales."""
+    import matplotlib.pyplot as plt
+    from collections import Counter
+
+    filas = []
+    total = 0
+    for material, resultado in grupos:
+        codigos = colores.codigos_grupo(resultado)
+        cantidades = {}
+        for placa in resultado.placas:
+            for pc in placa.piezas:
+                p = pc.pieza
+                clave = colores.clave_grupo(p.nombre_base, p.largo_final, p.ancho_final)
+                fila = (codigos[clave], p.nombre_base, p.largo_corte, p.ancho_corte)
+                cantidades.setdefault(fila, Counter())[placa.indice] += 1
+                total += 1
+        for fila in sorted(cantidades, key=lambda f: (len(f[0]), f[0])):
+            filas.append((material or "Material", *fila, cantidades[fila]))
+
+    cfg = grupos[0][1].config
+    capacidad = 38
+    for inicio in range(0, len(filas), capacidad):
+        fig = plt.figure(figsize=_A4)
+        try:
+            x = _logo(fig, imagen, .045)
+            fig.text(x, .944, f"Orden #{cfg.numero_orden}   ·   {_recortar(cfg.cliente or '-', 30)}",
+                     fontsize=13, fontweight="bold", parse_math=False)
+            fig.text(.95, .944, cfg.fecha, ha="right", fontsize=10)
+            _rotulo_trabajo(fig, _lineas_trabajo(cfg.titulo_trabajo, 385), x, .918)
+            fig.text(.05, .86, "Detalle de piezas", fontsize=15, fontweight="bold")
+            fig.text(.95, .86, f"{total} piezas · {sum(len(r.placas) for _,r in grupos)} placas",
+                     fontsize=11, ha="right")
+            varias = len(grupos) > 1
+            fig.text(.05, .833, "Medidas de corte en mm" if varias else
+                     _recortar(f"{filas[0][0]}   ·   Medidas de corte en mm", 77), fontsize=10, parse_math=False)
+            xs = (.05, .12, .395, .60, .89)
+            def fila_texto(y, valores, titulo=False):
+                for pos, valor in zip(xs, valores):
+                    fig.text(pos, y, valor, fontsize=10, fontweight="bold" if titulo or pos==xs[0] else "normal",
+                             parse_math=False)
+            fila_texto(.796, ("Ref.", "Pieza", "Corte (mm)", "Placa × cantidad", "Total"), True)
+            for j, (mat, ref, nombre, largo, ancho, cuenta) in enumerate(filas[inicio:inicio+capacidad]):
+                y = .772 - j*.019
+                if j % 2 == 0:
+                    fig.add_artist(plt.Rectangle((.042,y-.004), .916, .0185, transform=fig.transFigure,
+                                                 facecolor="#f0f4f8", zorder=-1))
+                nombre = f"{mat} · {nombre}" if varias else nombre
+                placas = "  ".join(f"{k}×{n}" for k,n in cuenta.items())
+                fila_texto(y, (ref, _recortar(nombre, 22), f"{largo:g} × {ancho:g}",
+                               _recortar(placas, 23), str(sum(cuenta.values()))))
+            pdf.savefig(fig)
+        finally:
+            plt.close(fig)

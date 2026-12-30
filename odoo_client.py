@@ -1,11 +1,71 @@
+import http.client
 import xmlrpc.client
+from xml.parsers.expat import ExpatError
 
 import calculos
 import config
 
+#: Máximo que se espera a Odoo en cada llamada. Sin esto, un Odoo colgado
+#: dejaría colgado también el pedido del cliente.
+TIMEOUT_SEG = 30
+
 
 class OdooError(Exception):
+    """Cualquier problema con Odoo: el que llama decide qué hacer (usar la
+    lista guardada, guardar el pedido sin presupuesto, mostrar el motivo)."""
+
+
+class OdooRechazo(OdooError):
+    """Odoo respondió, pero rechazó la operación (xmlrpc Fault): un registro
+    que ya no existe, un campo que no reconoce, falta de permisos."""
+
+
+class _ConTiempoLimite:
+    def make_connection(self, host):
+        conexion = super().make_connection(host)
+        conexion.timeout = TIMEOUT_SEG
+        return conexion
+
+
+class _Transporte(_ConTiempoLimite, xmlrpc.client.Transport):
     pass
+
+
+class _TransporteSeguro(_ConTiempoLimite, xmlrpc.client.SafeTransport):
+    pass
+
+
+def _proxy(servicio: str) -> xmlrpc.client.ServerProxy:
+    url = f"{config.ODOO_URL}/xmlrpc/2/{servicio}"
+    transporte = _TransporteSeguro() if url.lower().startswith("https://") else _Transporte()
+    return xmlrpc.client.ServerProxy(url, transport=transporte)
+
+
+def _traducir(exc: Exception) -> OdooError:
+    """El error de conexión o de protocolo, como OdooError con un motivo que
+    se entienda en el panel."""
+    if isinstance(exc, xmlrpc.client.Fault):
+        lineas = [l.strip() for l in str(exc.faultString or "").splitlines() if l.strip()]
+        return OdooRechazo(f"Odoo rechazó la operación: {(lineas[-1] if lineas else exc.faultCode)}"[:300])
+    if isinstance(exc, xmlrpc.client.ProtocolError):
+        if exc.errcode in (301, 302, 303, 307, 308):
+            destino = (exc.headers.get("Location") if exc.headers else None) or ""
+            base = destino.split("/xmlrpc/")[0]
+            sugerencia = f" Cambiá ODOO_URL a {base}" if base else " Revisá ODOO_URL"
+            return OdooError(f"Odoo redirige la conexión (HTTP {exc.errcode}).{sugerencia} en Railway.")
+        return OdooError(f"Odoo respondió con un error HTTP {exc.errcode} ({exc.errmsg}).")
+    if isinstance(exc, TimeoutError):
+        return OdooError(f"Odoo no respondió en {TIMEOUT_SEG} segundos.")
+    if isinstance(exc, ExpatError):
+        return OdooError("Odoo respondió algo que no es una respuesta de la API (¿página de mantenimiento?).")
+    return OdooError(f"No se pudo conectar con Odoo: {exc}"[:300])
+
+
+def _rpc(metodo, *args):
+    try:
+        return metodo(*args)
+    except (xmlrpc.client.Error, OSError, http.client.HTTPException, ExpatError) as exc:
+        raise _traducir(exc) from exc
 
 
 def _conectar():
@@ -13,16 +73,15 @@ def _conectar():
         raise OdooError(
             "Falta configurar la conexión a Odoo (ODOO_URL / ODOO_DB / ODOO_USERNAME / ODOO_API_KEY)"
         )
-    common = xmlrpc.client.ServerProxy(f"{config.ODOO_URL}/xmlrpc/2/common")
-    uid = common.authenticate(config.ODOO_DB, config.ODOO_USERNAME, config.ODOO_API_KEY, {})
+    common = _proxy("common")
+    uid = _rpc(common.authenticate, config.ODOO_DB, config.ODOO_USERNAME, config.ODOO_API_KEY, {})
     if not uid:
         raise OdooError("Odoo rechazó las credenciales")
-    models = xmlrpc.client.ServerProxy(f"{config.ODOO_URL}/xmlrpc/2/object")
-    return uid, models
+    return uid, _proxy("object")
 
 
 def _llamar(models, uid, modelo, metodo, *args, **kwargs):
-    return models.execute_kw(config.ODOO_DB, uid, config.ODOO_API_KEY, modelo, metodo, list(args), kwargs)
+    return _rpc(models.execute_kw, config.ODOO_DB, uid, config.ODOO_API_KEY, modelo, metodo, list(args), kwargs)
 
 
 def _buscar_o_crear_partner(models, uid, solicitud: dict) -> int:
@@ -118,53 +177,66 @@ def _estado_pedido_existente(models, uid, pedido_id: int) -> str | None:
     en Odoo (se borró a mano)."""
     try:
         registros = _llamar(models, uid, "sale.order", "read", [pedido_id], fields=["state"])
-    except xmlrpc.client.Fault:
+    except OdooRechazo:
         return None
     return registros[0]["state"] if registros else None
 
 
+def _linea_corte(solicitud):
+    """Odoo tiene CNC en unidades. Una unidad equivale al mecanizado del trabajo completo."""
+    tipo = solicitud.get("tipo_corte", "router")
+    servicio = solicitud.get("servicio_corte")
+    if tipo == "vertical":
+        if servicio is None:
+            raise OdooError("Falta calcular las pasadas de la sierra.")
+        return config.ODOO_PRODUCT_CORTE_ID, {
+            "product_uom_qty": servicio["cortes"], "name": "Corte recto con sierra vertical",
+        }
+    if tipo == "router":
+        if servicio is None:
+            raise OdooError("Falta el tiempo de mecanizado del router.")
+        return config.ODOO_PRODUCT_CNC_ID, {
+            "product_uom_qty": 1,
+            "price_unit": servicio["importe"],
+            "name": f"Corte CNC · {servicio['minutos']:.2f} min a ${servicio['tarifa_hora']}/h",
+        }
+    return config.ODOO_PRODUCT_CORTE_ID, {
+        "product_uom_qty": round(calculos.metros_corte(solicitud["cortes"]), 2),
+        "name": "Servicio de corte Láser",
+    }
+
+
 def crear_presupuesto(solicitud: dict) -> dict:
     uid, models = _conectar()
+    producto, linea = _linea_corte(solicitud)
+    variante, precio = _resolver_variante(models, uid, producto)
+    if not variante:
+        raise OdooError(f"No se encontró el producto de corte de Odoo (id {producto})")
+    linea["product_id"] = variante
+    linea["name"] += f" - Solicitud #{solicitud['id']}\n{_describir_cortes(solicitud['cortes'])}"
+    lineas_valores = [linea] if linea["product_uom_qty"] > 0 else []
+    if solicitud.get("tipo_corte") == "vertical":
+        linea["price_unit"] = solicitud.get("tarifas", {}).get("corte", precio)
+    if solicitud["metros_canto"] > 0:
+        canto_id, precio_canto = _resolver_variante(models, uid, config.ODOO_PRODUCT_CANTO_ID)
+        if not canto_id:
+            raise OdooError("Falta el producto de pegado de canto en Odoo.")
+        lineas_valores.append({
+            "product_id": canto_id, "product_uom_qty": solicitud["metros_canto"],
+            "price_unit": solicitud.get("tarifas", {}).get("canto", precio_canto),
+            "name": "Servicio de pegado de canto Simple",
+        })
 
-    producto_corte_id, _ = _resolver_variante(models, uid, config.ODOO_PRODUCT_CORTE_ID)
-    if not producto_corte_id:
-        raise OdooError(
-            f"No se encontró en Odoo el producto de corte (id {config.ODOO_PRODUCT_CORTE_ID})"
-        )
-
-    cortes = solicitud["cortes"]
-    total_metros_corte = calculos.metros_corte(cortes)
-    total_metros_canto = calculos.metros_canto(cortes)
-
-    lineas_valores = [{
-        "product_id": producto_corte_id,
-        "product_uom_qty": round(total_metros_corte, 2),
-        "name": f"Servicio de corte CNC - Solicitud #{solicitud['id']}\n{_describir_cortes(cortes)}",
-    }]
-
-    if total_metros_canto > 0:
-        producto_canto_id, _ = _resolver_variante(models, uid, config.ODOO_PRODUCT_CANTO_ID)
-        if producto_canto_id:
-            lineas_valores.append({
-                "product_id": producto_canto_id,
-                "product_uom_qty": round(total_metros_canto, 2),
-                "name": "Servicio de pegado de canto Simple",
-            })
-
-    # Una línea por material de Odoo con medida configurada (un pedido puede
-    # llevar varios: ej. melamina de 18 mm + fondo de 5.5 mm). Ver
-    # main._preparar_solicitud_para_odoo.
     for material in solicitud.get("materiales_odoo") or []:
-        placas = calculos.cantidad_placas(material["cortes"], material["ancho"], material["largo"])
-        if placas <= 0:
-            continue
         producto_material_id, _ = _resolver_variante(models, uid, material["odoo_id"])
-        if producto_material_id:
-            lineas_valores.append({
-                "product_id": producto_material_id,
-                "product_uom_qty": placas,
-                "name": material.get("nombre") or "Placa",
-            })
+        if not producto_material_id:
+            raise OdooError("Falta un material del pedido en Odoo.")
+        lineas_valores.append({
+            "product_id": producto_material_id, "product_uom_qty": material["placas"],
+            "name": material.get("nombre") or "Placa",
+        })
+    if not lineas_valores:
+        raise OdooError("No hay conceptos para presupuestar.")
 
     partner_id = _buscar_o_crear_partner(models, uid, solicitud)
     titulo = f"{solicitud['contacto']} - {solicitud['telefono']}"

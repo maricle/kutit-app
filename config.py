@@ -22,6 +22,7 @@ ODOO_DB = os.environ.get("ODOO_DB") or None
 ODOO_USERNAME = os.environ.get("ODOO_USERNAME") or None
 ODOO_API_KEY = os.environ.get("ODOO_API_KEY") or None
 ODOO_PRODUCT_CORTE_ID = int(os.environ.get("ODOO_PRODUCT_CORTE_ID", "4488"))
+ODOO_PRODUCT_CNC_ID = int(os.environ.get("ODOO_PRODUCT_CNC_ID", "1"))
 ODOO_PRODUCT_CANTO_ID = int(os.environ.get("ODOO_PRODUCT_CANTO_ID", "3364"))
 ODOO_CATEGORIA_MATERIALES_ID = int(os.environ.get("ODOO_CATEGORIA_MATERIALES_ID", "3"))
 ODOO_PARTNER_CONSUMIDOR_FINAL_ID = int(os.environ.get("ODOO_PARTNER_CONSUMIDOR_FINAL_ID", "7"))

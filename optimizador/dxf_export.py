@@ -13,6 +13,7 @@ que se importa en la sierra/CNC.
 from __future__ import annotations
 
 import io
+import zipfile
 
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
@@ -33,6 +34,38 @@ CAPA_TEXTO = "TEXTO"
 CAPA_CANTO_045 = "CANTO_045"
 CAPA_CANTO_2 = "CANTO_2"
 CAPA_CANTO_OTRO = "CANTO_OTRO"
+
+
+def preparar_descarga(archivo, solicitud_id, maquina):
+    """Conservar únicamente las trayectorias geométricas del plano guardado."""
+    salida = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archivo)) as origen, zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as destino:
+        nombres = [n for n in origen.namelist() if n.lower().endswith(".dxf")]
+        if not nombres:
+            raise ValueError("Sin placas DXF")
+        for nombre in nombres:
+            ruta, _, base = nombre.rpartition("/")
+            prefijo = ruta + "/" if ruta else ""
+            salida_dxf = f"{prefijo}orden-{solicitud_id:06d}-{base}"
+            if not maquina:
+                destino.writestr(salida_dxf, origen.read(nombre))
+                continue
+            doc = ezdxf.read(io.StringIO(origen.read(nombre).decode("utf-8")))
+            espacio = doc.modelspace()
+            for entidad in list(espacio):
+                if entidad.dxf.layer not in (CAPA_PIEZAS, CAPA_CONTORNO, CAPA_CALADOS):
+                    espacio.delete_entity(entidad)
+                elif entidad.dxftype() != "LWPOLYLINE" or not entidad.closed:
+                    raise ValueError("Contorno inválido")
+            if not len(espacio) or doc.units != ezdxf.units.MM:
+                raise ValueError("Revisar unidades o contornos")
+            buf = io.StringIO()
+            doc.write(buf)
+            datos = buf.getvalue().encode("utf-8")
+            if len(nombres) == 1:
+                return datos, "dxf"
+            destino.writestr(salida_dxf, datos)
+    return salida.getvalue(), "zip"
 
 
 def _color_truecolor(hex_color: str) -> int:

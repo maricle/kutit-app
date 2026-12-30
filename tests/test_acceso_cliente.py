@@ -40,7 +40,7 @@ class BaseEnMemoria:
         return self.manual
 
     async def obtener_configuracion_maquina(self):
-        return {"kerf_mm": 6, "margen_mm": 10, "laser_kerf_mm": 0.2, "laser_margen_mm": 0.2, "modo_canto": "agregar",
+        return {"vertical_kerf_mm": 4, "vertical_margen_mm": 10, "kerf_mm": 6, "margen_mm": 10, "laser_kerf_mm": 0.2, "laser_margen_mm": 0.2, "modo_canto": "agregar",
                 "espesor_canto_default_mm": 0.45, "canto_umbral_mm": 0}
 
     async def guardar_plano_generado(self, _id, resumen, dxf_zip, pdf, etiquetas_pdf, imagenes, huella,
@@ -87,7 +87,7 @@ class AccesoCliente(unittest.TestCase):
 
     def test_el_pdf_del_cliente_no_trae_metricas_de_facturacion(self):
         from optimizador import pdf_export
-        with mock.patch.object(pdf_export, "_tabla_metricas", wraps=pdf_export._tabla_metricas) as metricas:
+        with mock.patch.object(pdf_export, "_detalle_piezas", wraps=pdf_export._detalle_piezas) as metricas:
             self.ver("/plano")
         self.assertEqual(metricas.call_count, 1)  # solo en el PDF interno
         self.assertEqual(self.ver("/plano/pdf").content, self.base.plano["pdf_cliente"])

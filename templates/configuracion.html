@@ -59,6 +59,16 @@
     <form id="formConfiguracion">
       <div class="form-row">
         <div class="form-group col-md-4">
+          <label for="verticalKerf">Sierra vertical · ancho de corte del disco (mm)</label>
+          <input id="verticalKerf" type="number" class="form-control" min="0.01" step="0.01" required value="{{ configuracion.vertical_kerf_mm | default(4) }}">
+        </div>
+        <div class="form-group col-md-4">
+          <label for="verticalMargen">Sierra vertical · refilado por borde (mm)</label>
+          <input id="verticalMargen" type="number" class="form-control" min="0" step="0.01" required value="{{ configuracion.vertical_margen_mm | default(10) }}">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group col-md-4">
           <label for="kerfMm">Router: ancho de corte / kerf (mm)</label>
           <input type="number" step="0.1" min="0" class="form-control" id="kerfMm" value="{{ configuracion.kerf_mm }}">
           <small class="form-text text-muted">Lo que pierde el material en cada pasada de la fresa.</small>
@@ -69,6 +79,15 @@
           <small class="form-text text-muted">Borde perimetral de la placa que no se puede usar.</small>
         </div>
         <div class="w-100"></div>
+        <div class="form-group col-md-4">
+          <label for="routerAvance">Router · Avance (mm/min)</label>
+          <input type="number" step="any" min="0" class="form-control" id="routerAvance" value="{{ configuracion.router_avance_mm_min or '' }}">
+        </div>
+        <div class="form-group col-md-4">
+          <label for="routerPasadas">Router · Pasadas por contorno</label>
+          <input type="number" step="1" min="1" class="form-control" id="routerPasadas" value="{{ configuracion.router_pasadas or '' }}">
+        </div>
+        <div class="col-12 mb-3 text-muted">Router CNC · $85.000/h. El presupuesto usa el recorrido de todos los contornos y calados por las pasadas, dividido por el avance. Estos parámetros se aplican a todos los materiales. Si faltan, el precio queda a confirmar.</div>
         <div class="form-group col-md-4">
           <label for="laserKerfMm">Láser: ancho de corte / kerf (mm)</label>
           <input type="number" step="0.01" min="0" class="form-control" id="laserKerfMm" value="{{ configuracion.laser_kerf_mm }}">
@@ -173,10 +192,19 @@ async function quitarLogo(){
 }
 
 async function guardarConfiguracion(){
+  if (!document.getElementById('verticalKerf').reportValidity() || !document.getElementById('verticalMargen').reportValidity()) return;
+  const avance = document.getElementById('routerAvance');
+  const pasadas = document.getElementById('routerPasadas');
+  if (!avance.reportValidity() || !pasadas.reportValidity()) return;
+  if (avance.value !== '' && avance.valueAsNumber <= 0) return alert('El avance debe ser mayor que cero.');
   const datos = {
     kerf_mm: Number(document.getElementById('kerfMm').value || 0),
     margen_mm: Number(document.getElementById('margenMm').value || 0),
+    vertical_kerf_mm: document.getElementById('verticalKerf').valueAsNumber,
+    vertical_margen_mm: document.getElementById('verticalMargen').valueAsNumber,
     laser_kerf_mm: Number(document.getElementById('laserKerfMm').value || 0),
+    router_avance_mm_min: avance.value === '' ? null : avance.valueAsNumber,
+    router_pasadas: pasadas.value === '' ? null : pasadas.valueAsNumber,
     laser_margen_mm: Number(document.getElementById('laserMargenMm').value || 0),
     modo_canto: document.getElementById('modoCanto').value,
     espesor_canto_default_mm: Number(document.getElementById('espesorCantoDefault').value || 0),

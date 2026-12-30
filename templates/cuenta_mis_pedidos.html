@@ -1,0 +1,37 @@
+{% extends "_base_publico.html" %}
+{% block title %}Mis pedidos — Clever CNC{% endblock %}
+{% block subtitulo %}Mis pedidos{% endblock %}
+{% block enlace_cuenta %}<nav class="cuenta-enlace" aria-label="Tu cuenta"><a href="/mi-cuenta">Mi cuenta</a></nav>{% endblock %}
+
+{% block content %}
+<div class="saludo">
+  <h2>Hola, {{ cliente.nombre.split(' ')[0] }}</h2>
+  <form method="post" action="/salir"><button type="submit" class="btn-secundario">Salir</button></form>
+</div>
+
+
+<div class="card">
+  <h2 class="section-titulo">Mis pedidos</h2>
+  {% if pedidos %}
+  <div class="table-wrap">
+    <table class="pedidos">
+      <thead><tr><th>Pedido</th><th>Fecha</th><th>Trabajo</th><th>Estado</th><th><span class="sr-only">Ver</span></th></tr></thead>
+      <tbody>
+        {% for p in pedidos %}
+        <tr>
+          <td class="p-num"><strong>#{{ '%06d' % p.id }}</strong></td>
+          <td class="p-fecha">{{ p.fecha_texto }}</td>
+          <td class="p-titulo">{{ p.titulo }}</td>
+          <td class="p-estado"><span class="estado">{{ p.estado_texto }}</span></td>
+          <td class="p-ver"><a href="{{ p.url }}" aria-label="Ver el pedido #{{ '%06d' % p.id }}">Ver pedido</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="vacio">Todavía no hay pedidos en tu cuenta. Si hiciste uno antes de crearla, abrí el enlace que te mandamos y tocá <strong>Guardar en mi cuenta</strong>.</p>
+  {% endif %}
+  <p class="pie-card"><a class="btn-principal" href="/">Hacer un pedido nuevo</a></p>
+</div>
+{% endblock %}

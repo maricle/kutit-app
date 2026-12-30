@@ -31,8 +31,15 @@
      {%- if not plano_generado %} aria-disabled="true" tabindex="-1"{% endif %}><i class="fas fa-download fa-sm mr-1"></i>{{ texto }}</a>
   {%- endmacro %}
   <div class="pedido-descargas">
-    {{ descarga('dxf', 'DXF') }}
-    {{ descarga('pdf', 'PDF') }}
+    {% if not bloqueada and sol.estado != 'cancelada' %}
+    <button type="button" class="btn btn-success btn-sm" id="iniciarCorte" data-orden="{{ sol.id }}" hidden disabled>Iniciar corte</button>
+    {% endif %}
+    <a class="btn btn-primary btn-sm descarga-plano {{ 'disabled' if not plano_generado }}" href="/dashboard/solicitudes/{{ sol.id }}/plano/pdf?imprimir=true" target="_blank" rel="noopener"
+       {% if not plano_generado %}aria-disabled="true" tabindex="-1"{% endif %}><i class="fas fa-print mr-1"></i>Imprimir placas</a>
+    <a class="btn btn-outline-primary btn-sm descarga-plano {{ 'disabled' if not plano_generado }}" href="/dashboard/solicitudes/{{ sol.id }}/plano/dxf?maquina=true"
+       {% if not plano_generado %}aria-disabled="true" tabindex="-1"{% endif %}>DXF para máquina</a>
+    {{ descarga('dxf', 'DXF con referencias') }}
+    {{ descarga('pdf', 'PDF operativo') }}
     {{ descarga('etiquetas', 'Etiquetas') }}
     <a class="btn btn-outline-secondary btn-sm" href="/solicitudes/{{ sol.id }}/csv"><i class="fas fa-download fa-sm mr-1"></i>CSV</a>
   </div>

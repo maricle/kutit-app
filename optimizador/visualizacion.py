@@ -27,7 +27,7 @@ COLOR_BORDE_PIEZA = "black"
 ANCHO_LINEA_CANTO = 3.0
 
 
-def _dibujar_cantos(ax, pc: PiezaColocada) -> None:
+def _dibujar_cantos(ax, pc: PiezaColocada, impresion=False) -> None:
     x0, y0 = pc.x, pc.y
     x1, y1 = pc.x + pc.ancho_x, pc.y + pc.alto_y
 
@@ -44,7 +44,7 @@ def _dibujar_cantos(ax, pc: PiezaColocada) -> None:
             xs, ys,
             color=colores.color_de_canto(espesor),
             alpha=colores.ALPHA_CANTO,
-            linewidth=ANCHO_LINEA_CANTO,
+            linewidth=1.5 if impresion else ANCHO_LINEA_CANTO,
             solid_capstyle="butt",
             zorder=5,
         )
@@ -70,7 +70,96 @@ def _dibujar_etiqueta(ax, pc: PiezaColocada, placa: Placa, codigo: str, cantidad
     )
 
 
-def dibujar_placa(ax, placa: Placa, resultado: Resultado, colores_grupo: dict[colores.ClaveGrupo, str]) -> None:
+def _referencias_pdf(ax, piezas, operativo):
+    """Ubicar referencias en puntos de impresión, sin reducir la tipografía."""
+    from functools import lru_cache
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.textpath import TextToPath
+
+    fuente = FontProperties(size=11, weight="bold")
+    medidor = TextToPath()
+
+    @lru_cache(maxsize=512)
+    def ancho_texto(texto):
+        return medidor.get_text_width_height_descent(texto, fuente, False)[0] + 6
+
+    ax.apply_aspect()
+    escala = 72 / ax.figure.dpi
+    ancho, alto = ax.bbox.width * escala, ax.bbox.height * escala
+    sx = ancho / (ax.get_xlim()[1] - ax.get_xlim()[0])
+    sy = alto / (ax.get_ylim()[1] - ax.get_ylim()[0])
+    ocupadas = []
+    contornos = []
+    pendientes = []
+    estilo = dict(fontsize=11, fontweight="bold", ha="center", va="center", zorder=7)
+    for pc, codigo, cantidad in piezas:
+        x, y = pc.x + pc.ancho_x / 2, pc.y + pc.alto_y / 2
+        cx = (x - ax.get_xlim()[0]) * sx
+        cy = (y - ax.get_ylim()[0]) * sy
+        w, h = pc.ancho_x * sx, pc.alto_y * sy
+        contornos.append((cx, cy, w, h))
+        vertical = h > w
+        disponible, fondo = max(w, h), min(w, h)
+        texto = colores.texto_codigo_pieza(pc, codigo, cantidad)
+        medidas = texto.split(" ", 2)[2]
+        opciones = (
+            texto, f"{codigo}#{cantidad} {medidas}", f"{codigo} #{cantidad}\n{medidas}",
+            f"{codigo} {medidas}", f"{codigo}\n{medidas}", codigo,
+        )
+        if operativo:
+            ax.text(x, y, codigo, rotation=90 if vertical else 0,
+                    **{**estilo, "fontsize": 10 if fondo < 16 else 11})
+            continue
+        for etiqueta in opciones:
+            lineas = etiqueta.splitlines()
+            largo = max(map(ancho_texto, lineas))
+            espesor = 15 * len(lineas)
+            if disponible >= largo and fondo >= espesor:
+                ax.text(x, y, etiqueta, rotation=90 if vertical else 0, **estilo)
+                ocupadas.append((cx, cy, espesor if vertical else largo, largo if vertical else espesor))
+                break
+        else:
+            pendientes.append((cx, cy, ancho_texto(codigo), codigo, x, y, w, h))
+
+    for i, (cx, cy, largo, codigo, x, y, w, h) in enumerate(pendientes):
+        # Escalonar las flechas en tiras contiguas para que no coincidan.
+        desplazamiento = ((i % 4) - 1.5) * min(16, max(w, h) / 4)
+        if h > w:
+            cy += desplazamiento
+            y += desplazamiento / sy
+        else:
+            cx += desplazamiento
+            x += desplazamiento / sx
+        # Buscar alrededor de la pieza, evitando tapar otras letras.
+        def candidatos():
+            for radio in range(16, int(max(ancho, alto)) + 32, 16):
+                for delta in range(0, radio + 1, 16):
+                    for signo in (1, -1):
+                        for lado in (radio, -radio):
+                            yield cx + lado, cy + signo * delta
+                            yield cx + signo * delta, cy + lado
+        alternativa = None
+        for u, v in candidatos():
+            if not (largo/2 <= u <= ancho-largo/2 and 8 <= v <= alto-8):
+                continue
+            if all(abs(u-a)*2 >= largo+w or abs(v-b)*2 >= 15+h for a,b,w,h in ocupadas):
+                if alternativa is None:
+                    alternativa = u, v
+                if max(abs(u-cx), abs(v-cy)) > 80:
+                    u, v = alternativa
+                    break
+                if all(abs(u-a)*2 >= largo+w or abs(v-b)*2 >= 15+h for a,b,w,h in contornos):
+                    break
+        else:
+            u, v = alternativa or (cx, cy)
+        ocupadas.append((u, v, largo, 15))
+        ax.annotate(codigo, (x, y), xytext=(u-cx, v-cy), textcoords="offset points",
+                    arrowprops=dict(arrowstyle="->", color="#333333", lw=.8, shrinkB=0, mutation_scale=7),
+                    bbox=dict(boxstyle="square,pad=0.05", fc="white", ec="none"), **estilo)
+
+
+def dibujar_placa(ax, placa: Placa, resultado: Resultado, colores_grupo: dict[colores.ClaveGrupo, str],
+                  *, impresion=False, operativo=False) -> None:
     """Dibuja una placa completa con todas sus piezas en el eje dado."""
     from matplotlib.colors import to_rgba
     from matplotlib.patches import Polygon, Rectangle
@@ -92,18 +181,19 @@ def dibujar_placa(ax, placa: Placa, resultado: Resultado, colores_grupo: dict[co
             )
         )
 
-    for sobrante in placa.sobrantes:
+    for sobrante in (placa.sobrantes if not impresion or operativo else []):
         ax.add_patch(
             Rectangle(
                 (sobrante.x, sobrante.y), sobrante.ancho_x, sobrante.alto_y,
-                facecolor="white", edgecolor=colores.COLOR_SOBRANTE, hatch=colores.HATCH_SOBRANTE,
+                facecolor="white", edgecolor="#d5d5d5" if impresion else colores.COLOR_SOBRANTE, hatch=colores.HATCH_SOBRANTE,
                 linewidth=0.0, zorder=2,
             )
         )
 
+    referencias = []
     for pc in placa.piezas:
         clave = colores.clave_grupo(pc.pieza.nombre_base, pc.pieza.largo_final, pc.pieza.ancho_final)
-        color_relleno = to_rgba(colores_grupo[clave], colores.ALPHA_GRUPO)
+        color_relleno = to_rgba(colores_grupo[clave], .25 if impresion else colores.ALPHA_GRUPO)
         if pc.pieza.forma:
             # Pieza con forma: rectángulo que ocupa punteado, forma real
             # rellena y calados en blanco encima.
@@ -122,13 +212,18 @@ def dibujar_placa(ax, placa: Placa, resultado: Resultado, colores_grupo: dict[co
                 Rectangle((pc.x, pc.y), pc.ancho_x, pc.alto_y, facecolor=color_relleno,
                            edgecolor=COLOR_BORDE_PIEZA, linewidth=1.0, zorder=3)
             )
-        _dibujar_cantos(ax, pc)
-        _dibujar_etiqueta(ax, pc, placa, codigos_grupo[clave], conteo[clave])
+        _dibujar_cantos(ax, pc, impresion)
+        if impresion:
+            referencias.append((pc, codigos_grupo[clave], conteo[clave]))
+        else:
+            _dibujar_etiqueta(ax, pc, placa, codigos_grupo[clave], conteo[clave])
 
-    margen_vista = max(placa.largo, placa.ancho) * 0.03
+    margen_vista = max(placa.largo, placa.ancho) * (0.008 if impresion else 0.03)
     ax.set_xlim(-margen_vista, placa.largo + margen_vista)
     ax.set_ylim(-margen_vista, placa.ancho + margen_vista)
     ax.set_aspect("equal")
+    if impresion:
+        _referencias_pdf(ax, referencias, operativo)
     ax.set_xticks([])
     ax.set_yticks([])
     for spine in ax.spines.values():

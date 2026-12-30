@@ -73,7 +73,7 @@ def agrupar_cortes_principales(resultado: Resultado) -> list[GrupoCorte]:
             )
         )
 
-    grupos.sort(key=lambda g: g.codigo)
+    grupos.sort(key=lambda g: (len(g.codigo), g.codigo))
     return grupos
 
 
@@ -113,6 +113,24 @@ def metros_recorrido_router(resultado: Resultado) -> float:
                 por_pieza = 2 * (pc.ancho_x + pc.alto_y) / 1000
             total += por_pieza
     return total
+
+
+def servicios_corte(resultado: Resultado) -> dict:
+    """Se excluyen las divisiones del rectángulo envolvente de cada pieza CNC."""
+    import formas
+
+    rectas = cnc = cortes = 0
+    metros = 0.0
+    for placa in resultado.placas:
+        for pc in placa.piezas:
+            forma = pc.pieza.forma
+            if formas.requiere_cnc(forma):
+                cnc += 1
+                metros += formas.metros_por_pieza(forma)
+            else:
+                rectas += 1
+                cortes += pc.cortes_generados
+    return dict(piezas_rectas=rectas, piezas_cnc=cnc, cortes_rectos=cortes, metros_cnc=metros)
 
 
 def cantidad_cortes(resultado: Resultado) -> int:

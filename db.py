@@ -134,6 +134,18 @@ CREATE TABLE IF NOT EXISTS clientes (
 CREATE UNIQUE INDEX IF NOT EXISTS clientes_email_unico ON clientes (lower(email));
 """
 
+# Última respuesta buena de Odoo por clave ("materiales", "precios_servicios"),
+# para no depender de Odoo en cada página (ver cache_odoo.py).
+SCHEMA_CACHE_ODOO = """
+CREATE TABLE IF NOT EXISTS cache_odoo (
+    clave TEXT PRIMARY KEY,
+    datos JSONB,
+    actualizado_en TIMESTAMPTZ,
+    ultimo_intento TIMESTAMPTZ NOT NULL DEFAULT now(),
+    error TEXT
+);
+"""
+
 
 async def get_pool() -> asyncpg.Pool:
     global _pool
@@ -153,6 +165,7 @@ async def init_db():
         await con.execute(SCHEMA_PLANOS_GENERADOS)
         await con.execute(SCHEMA_EMPRESA)
         await con.execute(SCHEMA_CLIENTES)
+        await con.execute(SCHEMA_CACHE_ODOO)
         await con.execute("INSERT INTO empresa (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
         for columna in (
             "odoo_pedido_id INTEGER",
@@ -181,7 +194,10 @@ async def init_db():
             "ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS tipo_corte TEXT NOT NULL DEFAULT 'router'"
         )
         # kerf_mm y margen_mm (sin prefijo) son los de la router.
-        for columna in ("laser_kerf_mm NUMERIC NOT NULL DEFAULT 0.2", "laser_margen_mm NUMERIC NOT NULL DEFAULT 0.2"):
+        for columna in ("vertical_kerf_mm NUMERIC NOT NULL DEFAULT 4",
+                        "vertical_margen_mm NUMERIC NOT NULL DEFAULT 10",
+                        "laser_kerf_mm NUMERIC NOT NULL DEFAULT 0.2", "laser_margen_mm NUMERIC NOT NULL DEFAULT 0.2",
+                        "router_avance_mm_min DOUBLE PRECISION", "router_pasadas INTEGER"):
             await con.execute(f"ALTER TABLE configuracion_maquina ADD COLUMN IF NOT EXISTS {columna}")
         # imagenes: PNG en base64 de cada placa, del mismo cálculo que los
         # archivos. huella: identifica el pedido con el que se calculó.
@@ -448,16 +464,22 @@ async def obtener_configuracion_maquina() -> dict:
 async def guardar_configuracion_maquina(
     kerf_mm: float, margen_mm: float, modo_canto: str, espesor_canto_default_mm: float, canto_umbral_mm: float,
     laser_kerf_mm: float, laser_margen_mm: float,
+    vertical_kerf_mm: float, vertical_margen_mm: float,
+    router_avance_mm_min: float | None = None, router_pasadas: int | None = None,
 ):
     pool = await get_pool()
     await pool.execute(
         """UPDATE configuracion_maquina
            SET kerf_mm = $1, margen_mm = $2, modo_canto = $3, espesor_canto_default_mm = $4, canto_umbral_mm = $5,
-               laser_kerf_mm = $6, laser_margen_mm = $7
+               laser_kerf_mm = $6, laser_margen_mm = $7,
+               vertical_kerf_mm = $8, vertical_margen_mm = $9,
+               router_avance_mm_min = $10, router_pasadas = $11
            WHERE id = 1""",
         _decimal_limpio(kerf_mm), _decimal_limpio(margen_mm), modo_canto,
         _decimal_limpio(espesor_canto_default_mm), _decimal_limpio(canto_umbral_mm),
         _decimal_limpio(laser_kerf_mm), _decimal_limpio(laser_margen_mm),
+        _decimal_limpio(vertical_kerf_mm), _decimal_limpio(vertical_margen_mm),
+        router_avance_mm_min, router_pasadas,
     )
 
 
@@ -515,7 +537,7 @@ async def obtener_plano_archivos(solicitud_id: int) -> dict | None:
     no se calculó ningún plano."""
     pool = await get_pool()
     fila = await pool.fetchrow(
-        "SELECT dxf_zip, pdf, etiquetas_pdf, pdf_cliente FROM planos_generados WHERE solicitud_id = $1", solicitud_id
+        "SELECT dxf_zip, pdf, etiquetas_pdf, pdf_cliente, huella FROM planos_generados WHERE solicitud_id = $1", solicitud_id
     )
     return dict(fila) if fila else None
 
@@ -676,3 +698,40 @@ async def asociar_solicitud_a_cliente(solicitud_id: int, cliente_id: int) -> boo
            WHERE id = $1 AND (cliente_id IS NULL OR cliente_id = $2) RETURNING id""",
         solicitud_id, cliente_id,
     ))
+
+
+# ---------------------------------------------------------------- lista guardada de Odoo
+
+async def guardar_cache_odoo(clave: str, datos) -> None:
+    """Guarda una respuesta buena de Odoo y borra el error anterior."""
+    pool = await get_pool()
+    await pool.execute(
+        """INSERT INTO cache_odoo (clave, datos, actualizado_en, ultimo_intento, error)
+           VALUES ($1, $2::jsonb, now(), now(), NULL)
+           ON CONFLICT (clave) DO UPDATE
+           SET datos = EXCLUDED.datos, actualizado_en = now(), ultimo_intento = now(), error = NULL""",
+        clave, json.dumps(datos),
+    )
+
+
+async def anotar_error_cache_odoo(clave: str, error: str) -> None:
+    """Anota que Odoo falló, sin tocar la última respuesta buena."""
+    pool = await get_pool()
+    await pool.execute(
+        """INSERT INTO cache_odoo (clave, ultimo_intento, error) VALUES ($1, now(), $2)
+           ON CONFLICT (clave) DO UPDATE SET ultimo_intento = now(), error = EXCLUDED.error""",
+        clave, error[:500],
+    )
+
+
+async def obtener_cache_odoo(clave: str) -> dict | None:
+    pool = await get_pool()
+    fila = await pool.fetchrow(
+        "SELECT datos, actualizado_en, ultimo_intento, error FROM cache_odoo WHERE clave = $1", clave,
+    )
+    if not fila:
+        return None
+    resultado = dict(fila)
+    # asyncpg devuelve JSONB como texto si no se registra un codec.
+    resultado["datos"] = json.loads(resultado["datos"]) if resultado["datos"] is not None else None
+    return resultado

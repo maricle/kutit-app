@@ -539,7 +539,7 @@
       <div class="card">
         <h2>Tus datos</h2>
         {% if cliente %}
-        <p class="cuenta-nota">Pedís con tu cuenta ({{ cliente.email }}): el pedido va a quedar en <a href="/mi-cuenta">Mis pedidos</a>.</p>
+        <p class="cuenta-nota">Pedís con tu cuenta ({{ cliente.email }}): el pedido va a quedar en <a href="/mis-pedidos">Mis pedidos</a>.</p>
         {% elif cuentas_activas() %}
         <p class="cuenta-nota">¿Tenés cuenta? <a href="/ingresar?siguiente=%2F">Ingresá</a> y tus datos se cargan solos.</p>
         {% endif %}
@@ -573,6 +573,17 @@
         </div>
       </div>
 
+      <div class="card">
+        <div class="field">
+          <label for="tipoCorte">Tipo de corte</label>
+          <select id="tipoCorte" autocomplete="off">
+            {% for valor, nombre in cortes_publicos.items() %}
+            <option value="{{ valor }}" {{ 'selected' if valor == 'vertical' }}>{{ nombre }}</option>
+            {% endfor %}
+          </select>
+          <p class="ayuda">La máquina elegida se aplica a todas las piezas del pedido.</p>
+        </div>
+      </div>
       <div class="msg" id="msgPaso1"></div>
       <div class="wizard-nav">
         <button type="button" class="btn-full" id="btnPaso1Siguiente" style="width:100%">Continuar con mis cortes →</button>
@@ -696,6 +707,7 @@
   </div>
 </div>
 
+{% include "_analizando_foto.html" %}
 <script src="/static/panel_lineas.js?v={{ static_v }}"></script>
 <script src="/static/visor_placas.js?v={{ static_v }}"></script>
 <script>
@@ -753,6 +765,9 @@
   const opcionSinMaterial = document.getElementById('opcionSinMaterial');
   const materialField = document.getElementById('materialField');
   const materialSelect = document.getElementById('material');
+  const tipoCorte = document.getElementById('tipoCorte');
+  const nombreCorte = () => tipoCorte.selectedOptions[0].textContent;
+  tipoCorte.addEventListener('change', () => { distribuciones = []; });
   const materialLabel = document.getElementById('materialLabel');
   const materialAyudaPropia = document.getElementById('materialAyudaPropia');
 
@@ -1205,9 +1220,8 @@
     formData.append('imagen', archivo);
 
     try {
-      const res = await fetch('/extraer-piezas', {method: 'POST', body: formData});
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || 'No se pudo leer la imagen');
+      const data = await analizarFoto('/extraer-piezas', formData);
+      if (!data) return;
       if (!data.piezas || data.piezas.length === 0) {
         mostrarMensaje('msgPaso2', 'err', 'No encontramos piezas reconocibles en la foto.');
         return;
@@ -1333,6 +1347,7 @@
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           cortes: cortesParaApi(g.cortes), ancho_placa: g.ancho, largo_placa: g.largo,
+          tipo_corte: tipoCorte.value,
           material_id: g.material && g.material.id != null ? g.material.id : null,
           material_manual_id: g.material && g.material.manual_id != null ? g.material.manual_id : null,
         }),
@@ -1388,13 +1403,15 @@
       const aprov = area ? (placas.reduce((a, p) => a + p.ancho * p.largo * p.aprovechamiento, 0) / area).toFixed(1) : 0;
       const suma = (k) => Number(conResultado.reduce((a, d) => a + d.resultado[k], 0).toFixed(2));
       html += `<div class="resumen-card">
-        <div class="resumen-card-titulo">Resumen</div>
+        <div class="resumen-card-titulo">Resumen · ${nombreCorte()}</div>
         <div class="resumen-card-filas">
           <div><div class="r-label">${varios ? 'Materiales' : 'Material'}</div><div class="r-valor">${distribuciones.map(d => escaparHtml(d.nombre)).join(' + ')}</div></div>
           <div><div class="r-label">Placas necesarias</div><div class="r-valor">${suma('num_placas')}</div></div>
           <div><div class="r-label">Piezas</div><div class="r-valor">${suma('total_piezas')}</div></div>
           <div><div class="r-label">Aprovechamiento</div><div class="r-valor">${aprov}%</div></div>
-          <div><div class="r-label">Metros lineales de corte</div><div class="r-valor">${suma('metros_corte')} m</div></div>
+          ${tipoCorte.value === 'vertical'
+            ? `<div><div class="r-label">Cortes de sierra</div><div class="r-valor">${suma('cantidad_cortes')}</div></div>`
+            : `<div><div class="r-label">Recorrido por pasada</div><div class="r-valor">${suma('metros_recorrido')} m</div></div>`}
           <div><div class="r-label">Metros de canto</div><div class="r-valor">${suma('metros_canto')} m</div></div>
         </div>
       </div>`;
@@ -1408,12 +1425,12 @@
       const grid = distribucionContenido.querySelector(`.placas-grid[data-grupo="${gi}"]`);
       const total = d.resultado.num_placas;
       d.resultado.placas.forEach((placa, i) => {
-        const titulo = `${d.nombre} · Placa ${i + 1} de ${total} · ${placa.ancho} × ${placa.largo} mm`;
+        const titulo = `${d.nombre} · Placa ${i + 1} de ${total} · ${placa.medida_sierra ?? `${placa.ancho} × ${placa.largo} mm`}`;
         const card = document.createElement('div');
         card.className = 'placa-card';
         card.innerHTML = `
           <div class="placa-card-titulo">Placa ${i + 1} de ${total}</div>
-          <div class="placa-card-material">${escaparHtml(d.nombre)} · ${placa.ancho} × ${placa.largo} mm</div>
+          <div class="placa-card-material">${escaparHtml(d.nombre)} · ${placa.medida_sierra ?? `${placa.ancho} × ${placa.largo} mm`}</div>
           <div class="placa-svg-wrap">
             <img class="placa-ampliable" src="data:image/png;base64,${placa.imagen_base64}" alt="" style="width:100%;display:block;">
             <span class="placa-zoom-hint">🔍 Ampliar</span>
@@ -1458,9 +1475,6 @@
   const presupuestoContenido = document.getElementById('presupuestoContenido');
   let ultimoCalculo = null;
 
-  function metrosCorteLocal(cortes){
-    return cortes.reduce((acc, c) => acc + 2 * (Number(c.alto) + Number(c.ancho)) * Number(c.cantidad), 0) / 1000;
-  }
   function metrosCantoLocal(cortes){
     return cortes.reduce((acc, c) => {
       const mm = (c.canto_1 ? c.alto : 0) + (c.canto_2 ? c.alto : 0) + (c.canto_3 ? c.ancho : 0) + (c.canto_4 ? c.ancho : 0);
@@ -1474,12 +1488,11 @@
     // Si se volvió del paso 2 sin recalcular, se agrupa de nuevo sin distribución.
     const grupos = distribuciones.length ? distribuciones : gruposPorMaterial(activas).map(g => ({...g, resultado: null}));
 
-    let metrosCorte = 0, metrosCanto = 0, numPlacas = 0, placasCompletas = true;
+    let metrosCanto = 0, numPlacas = 0, placasCompletas = true;
     const filas = [];
     let total = 0;
 
     grupos.forEach(g => {
-      metrosCorte += g.resultado ? g.resultado.metros_corte : metrosCorteLocal(g.cortes);
       metrosCanto += g.resultado ? g.resultado.metros_canto : metrosCantoLocal(g.cortes);
       if (g.resultado) numPlacas += g.resultado.num_placas; else placasCompletas = false;
 
@@ -1491,14 +1504,21 @@
         filas.push([`${g.nombre} (${plural(g.resultado.num_placas, 'placa')})`, subtotal]);
       }
     });
-    metrosCorte = Number(metrosCorte.toFixed(2));
     metrosCanto = Number(metrosCanto.toFixed(2));
     if (!grupos.some(g => g.resultado)) numPlacas = null;
 
-    if (precios.corte != null && metrosCorte > 0){
-      const subtotalCorte = precios.corte * metrosCorte;
-      total += subtotalCorte;
-      filas.push(['Servicio de corte', subtotalCorte]);
+    const sierra = tipoCorte.value === 'vertical';
+    const servicios = grupos.map(g => g.resultado?.servicio_corte);
+    const pendiente = servicios.some(s => !s) || (sierra && precios.corte == null)
+      || (metrosCanto > 0 && precios.canto == null);
+    if (!pendiente){
+      const sumar = clave => servicios.reduce((suma, s) => suma + s[clave], 0);
+      const importe = sierra ? sumar('cortes') * precios.corte : sumar('importe');
+      const detalle = sierra
+        ? `Sierra vertical · ${plural(sumar('cortes'), 'corte')} × ${formatoARS.format(precios.corte)}`
+        : `Router CNC · ${sumar('minutos').toLocaleString('es-AR', {maximumFractionDigits: 2})} min a ${formatoARS.format(servicios[0].tarifa_hora)}/h`;
+      filas.push([detalle, importe]);
+      total += importe;
     }
     if (precios.canto != null && metrosCanto > 0){
       const subtotalCanto = precios.canto * metrosCanto;
@@ -1507,16 +1527,19 @@
     }
 
     const nombresMateriales = grupos.map(g => g.nombre).join(' + ') + (conMaterial === 'si' ? '' : ' (tu placa)');
-    ultimoCalculo = {totalPiezasUnidades, metrosCorte, metrosCanto, numPlacas, nombreMaterial: nombresMateriales, total};
+    ultimoCalculo = {totalPiezasUnidades, metrosCanto, numPlacas, nombreMaterial: nombresMateriales, total: pendiente ? null : total};
 
-    let html = `<div class="resumen-linea">`;
+    let html = `<div class="resumen-linea"><strong>${nombreCorte()}</strong> · `;
     if (nombresMateriales) html += `<span>${escaparHtml(nombresMateriales)}</span>`;
     html += `<span>${totalPiezasUnidades}</span> pieza${totalPiezasUnidades === 1 ? '' : 's'}`;
     if (numPlacas != null) html += ` &nbsp;·&nbsp; <span>${numPlacas}${placasCompletas ? '' : '+'}</span> placa${numPlacas === 1 ? '' : 's'}`;
-    html += ` &nbsp;·&nbsp; <span>${metrosCorte}</span> m de corte`;
     if (metrosCanto > 0) html += ` &nbsp;·&nbsp; <span>${metrosCanto}</span> m de canto`;
     html += `</div>`;
 
+    if (pendiente){
+      presupuestoContenido.innerHTML = html + `<p class="ayuda"><strong>Precio a confirmar.</strong> Podés enviar el pedido. El taller revisará los datos de corte y te confirmará el presupuesto.</p>`;
+      return;
+    }
     html += `<div class="precio-hero">
       <div class="precio-hero-label">Total estimado</div>
       <div class="precio-hero-valor">${formatoARS.format(total)}</div>
@@ -1548,6 +1571,7 @@
       email: document.getElementById('email').value.trim() || null,
       fecha: null,
       con_material: conMaterial === 'si',
+      tipo_corte: tipoCorte.value,
       material: principal ? principal.nombre : null,
       material_id: principal && principal.id != null ? Number(principal.id) : null,
       material_manual_id: principal && principal.manual_id != null ? Number(principal.manual_id) : null,
@@ -1573,6 +1597,7 @@
 
   function construirResumenTexto(datos, pedidoUrl){
     let txt = `Solicitud de corte — Clever CNC\n`;
+    txt += `Máquina: ${nombreCorte()}\n`;
     txt += `Nombre: ${datos.contacto}\n`;
     txt += `Teléfono: ${datos.telefono}\n`;
     if (datos.email) txt += `Email: ${datos.email}\n`;
@@ -1629,7 +1654,7 @@
     document.getElementById('vistaExito').hidden = false;
     document.getElementById('exitoTitulo').textContent = `¡Gracias, ${datos.contacto.split(' ')[0]}!`;
     document.getElementById('exitoPedidoId').textContent = resultado.id ? `#${String(resultado.id).padStart(6, '0')}` : '—';
-    document.getElementById('exitoTotal').textContent = ultimoCalculo ? formatoARS.format(ultimoCalculo.total) : '—';
+    document.getElementById('exitoTotal').textContent = ultimoCalculo?.total != null ? formatoARS.format(ultimoCalculo.total) : 'A confirmar';
 
     // El enlace trae la clave privada del pedido: sin ella no se ve el plano.
     const pedidoUrl = resultado.url ? new URL(resultado.url, window.location.origin).href : null;

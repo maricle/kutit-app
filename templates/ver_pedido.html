@@ -146,6 +146,7 @@
     <dl class="datos-grid">
       <div><dt>Nombre y apellido</dt><dd>{{ solicitud.contacto }}</dd></div>
       <div><dt>Teléfono</dt><dd>{{ solicitud.telefono }}</dd></div>
+      <div><dt>Tipo de corte</dt><dd>{{ nombres_maquina.get(solicitud.tipo_corte, '—') }}</dd></div>
       {% if solicitud.email %}<div><dt>Email</dt><dd>{{ solicitud.email }}</dd></div>{% endif %}
       {% if solicitud.fecha %}<div><dt>Fecha necesaria</dt><dd>{{ solicitud.fecha }}</dd></div>{% endif %}
       <div><dt>Placa</dt><dd>{{ solicitud.material or '-' }}{{ ' (la trae el cliente)' if not solicitud.con_material }}</dd></div>
@@ -238,7 +239,7 @@
     const cont = document.getElementById('planoPlacas');
     data.placas.forEach((placa, i) => {
       const titulo = `${placa.material ? placa.material + ' · ' : ''}Placa ${i + 1} de ${data.num_placas} · ` +
-        `${placa.ancho} × ${placa.largo} mm`;
+        `${placa.medida_sierra ?? `${placa.ancho} × ${placa.largo} mm`}`;
       const fig = document.createElement('figure');
       fig.className = 'placa';
       const pie = document.createElement('figcaption');

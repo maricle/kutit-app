@@ -53,7 +53,7 @@
   <div>
     <label for="tipoCorte">Tipo de corte</label>
     <select class="form-control" id="tipoCorte" {{ 'disabled' if bloqueada }}>
-      {% set corte_actual = (sol.tipo_corte if sol else none) or 'router' %}
+      {% set corte_actual = (sol.tipo_corte if sol else none) or 'vertical' %}
       {% for valor, nombre in tipos_corte.items() %}
       <option value="{{ valor }}" {{ 'selected' if corte_actual == valor }}>{{ nombre }}</option>
       {% endfor %}

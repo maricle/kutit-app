@@ -308,11 +308,29 @@ class RegistroEIngreso(ConCuentas):
 
 
 class MisPedidos(ConCuentas):
+    def test_ingreso_y_lista_vacia(self):
+        res = self.client.get("/mis-pedidos", follow_redirects=False)
+        self.assertEqual(res.headers["location"], "/ingresar?siguiente=%2Fmis-pedidos")
+        self.registrar()
+        self.assertIn("no hay pedidos", self.client.get("/mis-pedidos").text)
+        inicio = self.client.get("/").text
+        self.assertIn('href="/mis-pedidos"', inicio)
+        self.assertIn('action="/salir"', inicio)
+        self.assertIn('action="/salir"', self.client.get("/pedido/7?t=clave-7").text)
+        self.client.post("/salir")
+        self.assertNotIn('action="/salir"', self.client.get("/").text)
+        self.assertEqual(self.client.get("/mis-pedidos", follow_redirects=False).status_code, 303)
+
     def test_solo_ve_los_suyos(self):
         self.registrar()
         self.base.solicitudes[7]["cliente_id"] = 1
         self.base.solicitudes[8]["cliente_id"] = 99
-        pagina = self.client.get("/mi-cuenta").text
+        cuenta = self.client.get("/mi-cuenta").text
+        self.assertIn('href="/mis-pedidos"', cuenta)
+        self.assertNotIn("clave-7", cuenta)
+        pagina = self.client.get("/mis-pedidos").text
+        self.assertNotIn('/mi-cuenta/clave', pagina)
+        self.assertIn('href="/mi-cuenta"', pagina)
         self.assertIn("#000007", pagina)
         self.assertNotIn("#000008", pagina)
         self.assertIn("/pedido/7?t=clave-7", pagina)

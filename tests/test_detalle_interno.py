@@ -77,6 +77,55 @@ class PaginaInterna(unittest.TestCase):
 
 
 class DetalleInterno(PaginaInterna):
+    def test_sierra_coinciden_cliente_y_orden(self):
+        self.base.manual = {"ancho": 1830, "largo": 2600, "tiene_veta": 0}
+        cortes = [dict(descripcion="Estante", alto=800, ancho=300, cantidad=15)]
+        self.base.solicitud.update(tipo_corte="vertical", con_material=False, cortes=cortes)
+        publico = self.client.post("/distribucion", json=dict(
+            ancho_placa=1830, largo_placa=2600, cortes=cortes)).json()
+        self.calcular()
+        ruta = "/dashboard/solicitudes/7/plano"
+        taller = self.client.get(ruta).json()
+        pasos = taller["seccionadora"][0]["pasos"]
+        self.assertEqual(len(pasos), 17)
+        for plano in (publico, taller):
+            self.assertEqual(plano["cantidad_cortes"], len(pasos))
+            self.assertIn("2580 × 1810", plano["placas"][0]["medida_sierra"])
+            self.assertEqual(plano["metros_corte"], sum(p["recorrido"] for p in pasos) / 1000)
+        self.assertTrue(self.client.get(ruta + "/pdf?imprimir=true").content.startswith(b"%PDF"))
+
+    def test_impresion_y_cam(self):
+        import io
+        import ezdxf
+        self.calcular()
+        ruta = "/dashboard/solicitudes/7/plano/"
+        self.assertIn("PDF operativo", self.pagina())
+        pdf = self.client.get(ruta + "pdf?imprimir=true")
+        self.assertTrue(pdf.headers["content-disposition"].startswith("inline"))
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertIn("orden-000007-operativo.pdf", pdf.headers["content-disposition"])
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(self.client.get(ruta+"dxf").content)) as z:
+            self.assertTrue(all("orden-000007-" in n for n in z.namelist()))
+        cam = self.client.get(ruta + "dxf?maquina=true")
+        self.assertEqual(cam.status_code, 200)
+        doc = ezdxf.read(io.StringIO(cam.content.decode()))
+        self.assertTrue(len(doc.modelspace()))
+        for e in doc.modelspace():
+            self.assertTrue(e.closed)
+            self.assertIn(e.dxf.layer, ("PIEZAS", "CONTORNO", "CALADOS"))
+        self.base.solicitud["cortes"][0]["cantidad"] += 1
+        self.assertEqual(self.client.get(ruta + "dxf?maquina=true").status_code, 409)
+
+    def test_seccionadora_interna(self):
+        self.base.solicitud["cortes"][0]["forma"] = None
+        self.calcular()
+        datos = self.client.get("/dashboard/solicitudes/7/plano").json()
+        pasos = datos["seccionadora"][0]["pasos"]
+        self.assertEqual(pasos[0]["tipo"], "Primario")
+        self.assertEqual(pasos[1]["tipo"], "Secundario")
+        self.assertEqual(pasos[1]["origen"], pasos[0]["primera"])
+        self.assertEqual({p["medida"] for p in pasos}, {770, 1000})
 
     # ---------------------------------------------------------------- plano
 
@@ -214,6 +263,17 @@ class TipoDeCorte(PaginaInterna):
     def test_router_usa_sus_propios_valores(self):
         self.assertEqual(self.piezas_por_placa(self.calcular_sin_guardar(tipo_corte="router")), [2] * 6)
 
+    def test_misma_distribucion_publica_e_interna(self):
+        datos = dict(ancho_placa=1220, largo_placa=2440, material_manual_id=3, cortes=self.cortes)
+        for tipo in ("vertical", "router"):
+            publico = self.client.post("/distribucion", json=datos if tipo == "vertical" else dict(datos, tipo_corte=tipo))
+            taller = self.calcular_sin_guardar(tipo_corte=tipo)
+            self.assertEqual(publico.status_code, 200)
+            self.assertEqual(publico.json()["tipo_corte"], tipo)
+            self.assertEqual(self.piezas_por_placa(publico), self.piezas_por_placa(taller))
+            self.assertEqual(taller.json()["corte_mm"], 4 if tipo == "vertical" else 6)
+        self.assertEqual(self.client.post("/distribucion", json=dict(datos, tipo_corte="laser")).status_code, 422)
+
     def test_calcular_una_solicitud_nueva_no_guarda_ni_pasa_por_odoo(self):
         with mock.patch.object(main.db, "crear_solicitud") as crear, \
                 mock.patch.object(main.odoo_client, "crear_presupuesto") as odoo:
@@ -248,18 +308,18 @@ class TipoDeCorte(PaginaInterna):
         self.base.solicitud["tipo_corte"] = "laser"
         self.assertTrue(self.avisa_que_es_viejo(self.pagina()))
 
-    def test_nueva_solicitud_empieza_con_mdf_blanco_y_router(self):
+    def test_nueva_solicitud_empieza_con_mdf_blanco_y_vertical(self):
         self.materiales = (SIN_ODOO, PROPIOS + [{"id": 4, "nombre": "MDF Blanco 18 1830 x 2750"}])
         html = self.client.get("/dashboard/solicitudes/nueva").text
         self.assertEqual(self.opcion_elegida(html)[1], "MDF Blanco 18 1830 x 2750")
-        self.assertRegex(html, r'<option value="router"\s+selected>Router</option>')
+        self.assertRegex(html, r'<option value="vertical"\s+selected>Sierra vertical</option>')
         self.assertNotIn("Elegí el tipo…", html)
         self.assertEqual(self.solapa_abierta(html), "solapaCortes")
         self.assertRegex(html, r'aria-selected="false" disabled>2 Diagramas')
         self.assertNotIn("descarga-plano", html)
         self.assertRegex(html, r'id="btnCalcular" disabled')
 
-    def test_el_formulario_publico_no_elige_el_tipo(self):
+    def test_el_formulario_publico_permite_vertical_o_router(self):
         recibido = {}
 
         async def crear(datos, cliente_id=None):
@@ -267,10 +327,12 @@ class TipoDeCorte(PaginaInterna):
             return 7
 
         with mock.patch.object(main, "_crear_solicitud", crear):
-            res = self.client.post("/solicitudes", json={
-                "contacto": "Ana", "telefono": "1", "tipo_corte": "laser", "cortes": self.cortes})
-        self.assertEqual(res.status_code, 200)
-        self.assertEqual(recibido["tipo"], "router")
+            pedido = dict(contacto="Ana", telefono="1", cortes=self.cortes)
+            for tipo in ("vertical", "router"):
+                res = self.client.post("/solicitudes", json=dict(pedido, tipo_corte=tipo))
+                self.assertEqual(res.status_code, 200)
+                self.assertEqual(recibido["tipo"], tipo)
+            self.assertEqual(self.client.post("/solicitudes", json=dict(pedido, tipo_corte="laser")).status_code, 422)
 
     def test_placa_del_cliente_sin_material_queda_en_mdf_blanco(self):
         self.materiales = (SIN_ODOO, PROPIOS + [{"id": 4, "nombre": "MDF Blanco 18"}])
@@ -288,7 +350,7 @@ class TipoDeCorte(PaginaInterna):
         datos = recibido["datos"]
         self.assertFalse(datos.con_material)
         self.assertEqual((datos.material, datos.material_manual_id, datos.tipo_corte),
-                         ("MDF Blanco 18", 4, main.TipoCorte.router))
+                         ("MDF Blanco 18", 4, main.TipoCorte.vertical))
 
     def test_material_elegido_no_se_reemplaza(self):
         recibido = {}
