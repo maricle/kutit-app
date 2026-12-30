@@ -109,6 +109,26 @@ def metricas(contornos: list[dict]) -> dict:
     }
 
 
+def requiere_cnc(forma: dict | None) -> bool:
+    """Solo un rectángulo sin calados, alineado con la placa, admite corte recto."""
+    if not forma:
+        return False
+    contornos = forma.get("contornos", [])
+    if len(contornos) != 1 or contornos[0].get("hueco"):
+        return True
+    puntos = contornos[0]["puntos"]
+    if len(puntos) < 4:
+        return True
+    xs, ys = zip(*puntos)
+    xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+    for (x, y), (u, v) in zip(puntos, puntos[1:] + puntos[:1]):
+        vertical = x == u and x in (xmin, xmax)
+        horizontal = y == v and y in (ymin, ymax)
+        if not (vertical or horizontal):
+            return True
+    return not math.isclose(_area(puntos), (xmax - xmin) * (ymax - ymin))
+
+
 def metros_por_pieza(forma: dict | None) -> float | None:
     """Metros que recorre la router para UNA pieza, o None si es rectangular."""
     if not forma or not forma.get("contornos"):
@@ -307,7 +327,7 @@ def analizar_dxf(contenido: bytes, nombre_archivo: str = "") -> dict:
     grupos: dict[tuple, dict] = {}
     for capa, contornos, largo, ancho in piezas_crudas:
         m = metricas(contornos)
-        firma = _firma(largo, ancho, m)
+        firma = (_firma(largo, ancho, m), requiere_cnc({"contornos": contornos}))
         if firma in grupos:
             grupos[firma]["cantidad"] += 1
             continue

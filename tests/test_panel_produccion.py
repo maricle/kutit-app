@@ -15,7 +15,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import main
 from test_acceso_cliente import BaseEnMemoria
 
-VER_EDITAR = ("Ver / editar", "/dashboard/solicitudes/222")
 VER_DETALLE = ("Ver detalle", "/dashboard/solicitudes/222")
 CANCELAR = ("Cancelar", "cancelarSolicitud(222)")
 
@@ -56,7 +55,7 @@ class PanelDeProduccion(unittest.TestCase):
     def titulo(self, **datos):
         self.pedidos.clear()
         self.agregar(**datos)
-        return html.unescape(re.search(r'<h3 class="orden-titulo">(.*?)</h3>', self.columnas()["por_hacer"]).group(1))
+        return html.unescape(re.search(r'<h3 class="orden-titulo"><a [^>]+>(.*?)</a></h3>', self.columnas()["por_hacer"]).group(1))
 
     # ---------------------------------------------------------------- columnas y acciones
 
@@ -72,14 +71,20 @@ class PanelDeProduccion(unittest.TestCase):
             self.assertEqual(columnas[clave].count('class="orden-card"'), cantidad)
             self.assertEqual("kanban-vacio" in columnas[clave], cantidad == 0)
 
+    def test_canceladas_cerradas_al_entrar(self):
+        self.agregar(estado="cancelada")
+        panel = self.client.get("/dashboard").text
+        self.assertRegex(panel, r'(?s)<details>\s*<summary[^>]*>.*?Canceladas \(1\)\s*</summary>'
+                                r'\s*<section class="kanban-col estado-canceladas".*?</section>\s*</details>')
+
     def test_cada_estado_muestra_solo_sus_acciones(self):
         casos = {
             "esperando": ("esperando_confirmacion_whatsapp", None, [
-                ("Confirmar", "confirmarSolicitud(222)"), VER_EDITAR, CANCELAR]),
+                ("Confirmar", "confirmarSolicitud(222)"), CANCELAR]),
             "por_hacer": ("confirmada", "por_hacer", [
-                ("Iniciar producción", "moverEtapa(222, 'en_proceso')"), VER_EDITAR, CANCELAR]),
+                ("Iniciar producción", "moverEtapa(222, 'en_proceso')"), CANCELAR]),
             "en_proceso": ("confirmada", "en_proceso", [
-                ("Finalizar producción", "moverEtapa(222, 'terminado')"), VER_EDITAR, CANCELAR]),
+                ("Finalizar producción", "moverEtapa(222, 'terminado')"), CANCELAR]),
             "terminado": ("confirmada", "terminado", [
                 VER_DETALLE, ("Descargar CSV", "/solicitudes/222/csv")]),
             "canceladas": ("cancelada", "en_proceso", [
@@ -89,14 +94,16 @@ class PanelDeProduccion(unittest.TestCase):
             with self.subTest(clave):
                 self.pedidos.clear()
                 self.agregar(estado=estado, etapa_produccion=etapa)
-                self.assertEqual(self.acciones(self.columnas()[clave]), esperadas)
+                columna = self.columnas()[clave]
+                self.assertIn('<h3 class="orden-titulo"><a class="d-block" href="/dashboard/solicitudes/222">', columna)
+                self.assertEqual(self.acciones(columna), esperadas)
 
     # ---------------------------------------------------------------- datos de la tarjeta
 
     def test_la_tarjeta_muestra_los_datos_reales_y_escapados(self):
         self.agregar(contacto="<b>Ana</b>", telefono="379 4123456", material="MDF 15 mm", fecha="2026-12-01")
         tarjeta = self.columnas()["por_hacer"]
-        for texto in ("#000222", "Corte MDF 15 mm</h3>", "&lt;b&gt;Ana&lt;/b&gt;", "379 4123456",
+        for texto in ("#000222", "Corte MDF 15 mm</a></h3>", "&lt;b&gt;Ana&lt;/b&gt;", "379 4123456",
                       "<span>MDF 15 mm</span>", "01/12/2026"):
             self.assertIn(texto, tarjeta)
         self.assertNotIn("<b>Ana</b>", tarjeta)

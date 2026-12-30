@@ -1,0 +1,47 @@
+<style>
+  #guiaSierra { width:100%; height:100%; max-width:none; max-height:none; padding:0; border:0; background:#f3f6fa; color:#152638; }
+  #guiaSierra[open] { display:grid; grid-template-rows:auto 1fr auto; }
+  #guiaSierra header, #guiaSierra footer { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:12px 4%; background:white; }
+  #guiaSierra article { overflow:auto; padding:1rem 4%; text-align:center; }
+  #guiaSierra progress { width:100%; height:10px; accent-color:#15805d; }
+  #guiaSierra h2 { font-size:clamp(1.1rem,3vw,1.7rem); font-weight:700; }
+  #guiaSierra strong { display:block; font-size:clamp(2.2rem,7vw,4.5rem); line-height:1.15; }
+  #guiaSierra svg { display:block; margin:14px auto; width:100%; height:32vh; min-height:145px; }
+  #guiaSierra footer button { min-height:50px; font-weight:bold; }
+  #guiaAvanzar { flex:1; max-width:460px; }
+  #guiaSalidas { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; font-weight:700; }
+  #guiaSalidas span { padding:8px 12px; border-radius:6px; }
+  #guiaSierra [hidden] { display:none!important; }
+  body:has(#guiaSierra[open]) { overflow:hidden; }
+</style>
+<dialog id="guiaSierra" aria-labelledby="guiaTitulo">
+  <header>
+    <div><b id="guiaTitulo"></b><div id="guiaMaterial"></div></div>
+    <button type="button" class="btn btn-outline-dark" id="guiaSalir">Salir</button>
+  </header>
+  <article>
+    <progress aria-label="Cortes realizados"></progress>
+    <div aria-live="polite" aria-atomic="true">
+      <h2 id="guiaPaso"></h2>
+      <strong id="guiaMedida"></strong>
+      <div id="guiaDireccion" class="h5"></div>
+    </div>
+    <div id="guiaDetalle">
+      <b id="guiaOrigen"></b>
+      <svg role="img" aria-label="Placa útil con el bloque activo en color y corte punteado en rojo">
+        <rect width="100%" height="100%" fill="#e1e6ed"/>
+        <rect fill="#ffdf73" stroke="#775a03" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        <rect fill="#b9e4f7" stroke="#126693" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        <line stroke="#bd241b" stroke-width="4" stroke-dasharray="9 5" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div id="guiaSalidas"><span style="background:#ffdf73"></span><span style="background:#b9e4f7"></span></div>
+      <p id="guiaDisco" class="mt-2"></p>
+    </div>
+    <button type="button" id="guiaReiniciar" class="btn btn-link">Volver al primer corte</button>
+    <div id="guiaAviso" role="status"></div>
+  </article>
+  <footer>
+    <button type="button" id="guiaAnterior" class="btn btn-outline-dark">Anterior</button>
+    <button type="button" id="guiaAvanzar" class="btn btn-primary btn-lg">Siguiente</button>
+  </footer>
+</dialog>

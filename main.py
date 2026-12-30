@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
+import cache_odoo
 import calculos
 import config
 import cuentas
@@ -48,7 +49,14 @@ from models import (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.init_db()
+    # La lista de Odoo se actualiza por detrás: las páginas nunca esperan a Odoo.
+    actualizacion_odoo = asyncio.create_task(cache_odoo.actualizar_cada_tanto())
     yield
+    actualizacion_odoo.cancel()
+    try:
+        await actualizacion_odoo
+    except asyncio.CancelledError:
+        pass
     await db.close_db()
 
 
@@ -168,24 +176,37 @@ async def _completar_material_por_defecto(datos: SolicitudCorteIn) -> None:
 
 
 async def _preparar_solicitud_para_odoo(solicitud: dict) -> dict:
-    """Agrega a la solicitud los materiales de Odoo con medida configurada
-    (uno por material del pedido), que odoo_client convierte en una línea
-    de placas cada uno."""
-    materiales_odoo = []
-    if solicitud.get("con_material"):
-        for grupo in _grupos_por_material(solicitud):
-            if not grupo["material_id"]:
-                continue
-            medida = await db.obtener_medida_material(grupo["material_id"])
-            if medida and medida["ancho"] and medida["largo"]:
-                materiales_odoo.append({
-                    "odoo_id": grupo["material_id"],
-                    "nombre": grupo["material"],
-                    "ancho": medida["ancho"],
-                    "largo": medida["largo"],
-                    "cortes": grupo["cortes"],
-                })
-    return {**solicitud, "materiales_odoo": materiales_odoo}
+    """Recalcula desde el pedido guardado, sin confiar en importes del navegador."""
+    grupos, faltantes = await _grupos_con_medida(solicitud)
+    tipo = solicitud["tipo_corte"]
+    if not grupos or faltantes:
+        raise odoo_client.OdooError("Faltan medidas de placa. Completalas antes de presupuestar.")
+    maquina = await db.obtener_configuracion_maquina()
+    try:
+        resultados = await _optimizar_grupos(solicitud, grupos, maquina)
+    except HTTPException as exc:
+        raise odoo_client.OdooError(str(exc.detail)) from exc
+    servicio = _total_corte(resultados, tipo, maquina)
+    if tipo == "router" and servicio is None:
+        raise odoo_client.OdooError("Configurá el avance y las pasadas del router antes de cotizar.")
+    materiales_odoo = [
+        {"odoo_id": grupo["material_id"], "nombre": grupo["material"], "placas": resultado.placas_usadas}
+        for grupo, (_, resultado) in zip(grupos, resultados)
+        if solicitud.get("con_material") and grupo["material_id"]
+    ]
+    from optimizador.resumen import metros_lineales_canto
+    canto = sum(round(metros_lineales_canto(r), 2) for _, r in resultados)
+    tarifas = {}
+    for clave, producto in (("corte", config.ODOO_PRODUCT_CORTE_ID), ("canto", config.ODOO_PRODUCT_CANTO_ID)):
+        if (clave == "corte" and tipo != "vertical") or (clave == "canto" and not canto):
+            continue
+        medida = await db.obtener_medida_material(producto)
+        if medida and not medida["habilitado"]:
+            raise odoo_client.OdooError(f"El servicio de {clave} está deshabilitado.")
+        if medida and medida.get("precio_manual") is not None:
+            tarifas[clave] = float(medida["precio_manual"])
+    return {**solicitud, "materiales_odoo": materiales_odoo, "servicio_corte": servicio, "tarifas": tarifas,
+            "metros_canto": round(canto, 2)}
 
 
 ESTADOS_LABELS = {
@@ -193,7 +214,16 @@ ESTADOS_LABELS = {
     "confirmada": "Confirmada",
     "cancelada": "Cancelada",
 }
-TIPOS_CORTE = {"router": "Router", "laser": "Láser"}
+CORTES_PUBLICOS = {TipoCorte.vertical.value: "Sierra vertical", TipoCorte.router.value: "Router CNC"}
+TIPOS_CORTE = {**CORTES_PUBLICOS, TipoCorte.laser.value: "Láser"}
+
+
+def _validar_corte_publico(tipo: TipoCorte) -> None:
+    if tipo not in CORTES_PUBLICOS:
+        raise HTTPException(422, "El láser se selecciona en el panel interno.")
+
+
+templates.env.globals.update(cortes_publicos=CORTES_PUBLICOS, nombres_maquina=TIPOS_CORTE)
 ETAPAS_LABELS = {
     "por_hacer": "Por hacer",
     "en_proceso": "En proceso",
@@ -225,8 +255,8 @@ async def _crear_solicitud(datos: SolicitudCorteIn, cliente_id: int | None = Non
 
     solicitud_id = await db.crear_solicitud(datos, cliente_id=cliente_id)
 
-    solicitud = await _preparar_solicitud_para_odoo(await db.obtener_solicitud(solicitud_id))
     try:
+        solicitud = await _preparar_solicitud_para_odoo(await db.obtener_solicitud(solicitud_id))
         resultado = await asyncio.to_thread(odoo_client.crear_presupuesto, solicitud)
     except odoo_client.OdooError:
         resultado = None
@@ -246,8 +276,7 @@ async def crear_solicitud_endpoint(request: Request):
         datos = SolicitudCorteIn.model_validate(payload)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors())
-    # El tipo de corte lo elige el personal. Los formularios ya cotizan con la router.
-    datos.tipo_corte = TipoCorte.router
+    _validar_corte_publico(datos.tipo_corte)
     for c in datos.cortes:
         c.forma = None  # las piezas con forma (DXF) se cargan solo desde el panel interno
 
@@ -268,10 +297,8 @@ async def health():
 
 @app.get("/materiales")
 async def listar_materiales():
-    try:
-        materiales = await asyncio.to_thread(odoo_client.listar_materiales)
-    except odoo_client.OdooError:
-        materiales = []
+    # La última lista que mandó Odoo (se actualiza por detrás, ver cache_odoo).
+    materiales = await cache_odoo.materiales()
     if not materiales:
         materiales = [{"id": None, "nombre": "MDF", "precio": None}, {"id": None, "nombre": "Acrilico", "precio": None}]
 
@@ -307,10 +334,7 @@ async def listar_materiales():
 
 @app.get("/precios")
 async def precios_servicios():
-    try:
-        servicios = await asyncio.to_thread(odoo_client.obtener_precios_servicios)
-    except odoo_client.OdooError:
-        servicios = {"corte": None, "canto": None}
+    servicios = await cache_odoo.precios_servicios()
 
     medidas = await db.listar_medidas_materiales()
     for clave, odoo_id in (("corte", config.ODOO_PRODUCT_CORTE_ID), ("canto", config.ODOO_PRODUCT_CANTO_ID)):
@@ -336,25 +360,26 @@ async def calcular_distribucion_endpoint(datos: DistribucionIn):
     if datos.ancho_placa <= 0 or datos.largo_placa <= 0:
         raise HTTPException(status_code=400, detail="Medida de placa inválida")
 
+    _validar_corte_publico(datos.tipo_corte)
     medida = await _medida_material(datos.material_id, datos.material_manual_id)
     tiene_veta = medida[2] if medida else False
     maquina = await db.obtener_configuracion_maquina()
 
+    opciones = _opciones_corte(maquina, datos.tipo_corte)
     try:
         resultado = await asyncio.to_thread(
             optimizador.calcular_resultado,
             cortes, datos.ancho_placa, datos.largo_placa,
-            kerf_mm=float(maquina["kerf_mm"]),
-            margen_mm=float(maquina["margen_mm"]),
-            modo_canto=maquina["modo_canto"],
-            espesor_canto_mm=float(maquina["espesor_canto_default_mm"]),
-            canto_umbral_mm=float(maquina["canto_umbral_mm"]),
-            tiene_veta=tiene_veta,
+            tiene_veta=tiene_veta, **opciones,
         )
     except optimizador.OptimizadorError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    return optimizador.resultado_a_resumen(resultado)
+    return {
+        **optimizador.resultado_a_resumen(resultado),
+        "tipo_corte": datos.tipo_corte.value,
+        "servicio_corte": calculos.servicio_corte(resultado, datos.tipo_corte, maquina),
+    }
 
 
 @app.post("/extraer-piezas")
@@ -416,7 +441,7 @@ async def plano_cliente_pdf_endpoint(solicitud: dict = Depends(_solicitud_de_cli
         content=contenido, media_type="application/pdf",
         headers={
             **_SIN_CACHE,
-            "Content-Disposition": f'attachment; filename="pedido-{solicitud["id"]}-plano-de-corte.pdf"',
+            "Content-Disposition": f'attachment; filename="orden-{solicitud["id"]:06d}-plano-de-corte.pdf"',
         },
     )
 
@@ -471,9 +496,10 @@ _HORA_ARGENTINA = timezone(timedelta(hours=-3))
 
 
 def _titulo_trabajo(solicitud: dict) -> str:
-    """Título de la tarjeta del panel. Las solicitudes no tienen un campo
-    título, así que se arma con el tipo de corte y el material, sin la medida
-    de la placa (el nombre completo del material va aparte en la tarjeta)."""
+    """Prioriza el título guardado y conserva el automático en pedidos anteriores."""
+    titulo = " ".join((solicitud.get("titulo_trabajo") or "").split())
+    if titulo:
+        return titulo
     corte = "Corte láser" if solicitud["tipo_corte"] == "laser" else "Corte"
     material = solicitud["material"] or ""
     sin_medida = " ".join(_MEDIDA_PLACA.sub(" ", material).split())
@@ -545,19 +571,13 @@ async def historial_page(request: Request, pedido: int | None = None):
     )
 
 
-async def _lista_precios() -> tuple[list[dict], str | None]:
+async def _lista_precios() -> list[dict]:
     """Arma la lista unificada de precios (servicios + materiales, de Odoo y
     manuales) que se administra en /dashboard/precios. El precio efectivo de
     cada fila de Odoo es su precio_manual local si está cargado, si no el
-    precio vivo de Odoo."""
-    error = None
-    materiales_odoo = []
-    servicios_odoo = {"corte": None, "canto": None}
-    try:
-        materiales_odoo = await asyncio.to_thread(odoo_client.listar_materiales)
-        servicios_odoo = await asyncio.to_thread(odoo_client.obtener_precios_servicios)
-    except odoo_client.OdooError as exc:
-        error = str(exc)
+    último precio que mandó Odoo (ver cache_odoo)."""
+    materiales_odoo = await cache_odoo.materiales() or []
+    servicios_odoo = await cache_odoo.precios_servicios()
 
     medidas = await db.listar_medidas_materiales()
     items = []
@@ -625,21 +645,32 @@ async def _lista_precios() -> tuple[list[dict], str | None]:
             "activo": bool(m["habilitado"]),
         })
 
-    return items, error
+    return items
 
 
 @app.get("/dashboard/precios", response_class=HTMLResponse)
-async def precios_page(request: Request):
+async def precios_page(request: Request, odoo: str = ""):
     if not sesion_activa(request):
         return templates.TemplateResponse(request, "login.html")
-
-    items, error = await _lista_precios()
 
     return templates.TemplateResponse(
         request,
         "precios.html",
-        {"items": items, "error": error, "active_nav": "precios"},
+        {
+            "items": await _lista_precios(),
+            "odoo": await cache_odoo.estado(),
+            "aviso_odoo": odoo if odoo in ("ok", "error") else None,
+            "hora_argentina": _HORA_ARGENTINA,
+            "active_nav": "precios",
+        },
     )
+
+
+@app.post("/dashboard/odoo/actualizar", dependencies=[Depends(requerir_sesion)])
+async def actualizar_odoo_ahora():
+    """Botón "Actualizar ahora" de Precios: trae la lista de Odoo en el momento."""
+    error = await cache_odoo.actualizar()
+    return RedirectResponse(url=f"/dashboard/precios?odoo={'error' if error else 'ok'}", status_code=303)
 
 
 @app.post("/dashboard/precios/medidas", dependencies=[Depends(requerir_sesion)])
@@ -756,6 +787,8 @@ async def guardar_configuracion_endpoint(datos: ConfiguracionMaquinaIn):
     await db.guardar_configuracion_maquina(
         datos.kerf_mm, datos.margen_mm, datos.modo_canto, datos.espesor_canto_default_mm, datos.canto_umbral_mm,
         datos.laser_kerf_mm, datos.laser_margen_mm,
+        datos.vertical_kerf_mm, datos.vertical_margen_mm,
+        datos.router_avance_mm_min, datos.router_pasadas,
     )
     return {"ok": True}
 
@@ -887,10 +920,7 @@ def _opciones_material(materiales: list[dict], materiales_manuales: list[dict]) 
 
 
 async def _materiales_para_panel() -> tuple[list[dict], list[dict]]:
-    try:
-        materiales = await asyncio.to_thread(odoo_client.listar_materiales)
-    except odoo_client.OdooError:
-        materiales = []
+    materiales = await cache_odoo.materiales()
     if not materiales:
         materiales = [{"id": None, "nombre": "MDF"}, {"id": None, "nombre": "Acrilico"}]
     materiales_manuales = [
@@ -976,7 +1006,7 @@ async def csv_solicitud(solicitud_id: int):
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="solicitud-{solicitud_id}.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="orden-{solicitud_id:06d}.csv"'},
     )
 
 
@@ -1025,8 +1055,8 @@ async def enviar_a_odoo(solicitud_id: int):
     if solicitud["estado"] == "cancelada":
         raise HTTPException(status_code=409, detail="No se puede enviar a Odoo una solicitud cancelada")
 
-    solicitud = await _preparar_solicitud_para_odoo(solicitud)
     try:
+        solicitud = await _preparar_solicitud_para_odoo(solicitud)
         resultado = await asyncio.to_thread(odoo_client.crear_presupuesto, solicitud)
     except odoo_client.OdooError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
@@ -1036,10 +1066,50 @@ async def enviar_a_odoo(solicitud_id: int):
 
 # ---------------------------------------------------------------- plano de corte (panel interno)
 
-def _parametros_corte(maquina: dict, tipo_corte: str) -> tuple[float, float]:
-    """(ancho de corte, margen) en mm, según con qué se corta."""
-    prefijo = "laser_" if tipo_corte == "laser" else ""
-    return float(maquina[f"{prefijo}kerf_mm"]), float(maquina[f"{prefijo}margen_mm"])
+def _opciones_corte(maquina: dict, tipo: TipoCorte, espesor_canto=None) -> dict:
+    """Parámetros comunes a la vista previa pública y la orden del taller."""
+    prefijo = "" if tipo == TipoCorte.router else f"{tipo.value}_"
+    disco = float(maquina[f"{prefijo}kerf_mm"])
+    margen = float(maquina[f"{prefijo}margen_mm"])
+    if espesor_canto is None:
+        espesor_canto = maquina["espesor_canto_default_mm"]
+    return {
+        "vertical": tipo == TipoCorte.vertical,
+        "permitir_repaso": tipo == TipoCorte.vertical,
+        "kerf_mm": disco,
+        "margen_mm": margen,
+        "modo_canto": maquina["modo_canto"],
+        "espesor_canto_mm": float(espesor_canto),
+        "canto_umbral_mm": float(maquina["canto_umbral_mm"]),
+        "tipo_corte": f"{TIPOS_CORTE[tipo]} ({disco:g} mm)",
+    }
+
+
+def _total_corte(resultados, tipo, maquina):
+    return calculos.total_servicios([calculos.servicio_corte(r, tipo, maquina) for _, r in resultados])
+
+
+async def _optimizar_grupos(solicitud, grupos, maquina):
+    """El plano y el presupuesto comparten la distribución por material."""
+    opciones = _opciones_corte(maquina, TipoCorte(solicitud["tipo_corte"]), solicitud.get("espesor_canto_mm"))
+    resultados = []
+    for grupo in grupos:
+        ancho, largo, tiene_veta = grupo["medida"]
+        try:
+            resultado = await asyncio.to_thread(
+                optimizador.calcular_resultado,
+                grupo["cortes"], ancho, largo,
+                **opciones,
+                tiene_veta=tiene_veta,
+                numero_orden=str(solicitud.get("id") or "-"), cliente=solicitud.get("contacto") or "-",
+                titulo_trabajo=_titulo_trabajo(solicitud),
+                fecha=str(solicitud["creado_en"].date()) if solicitud.get("creado_en") else "-",
+            )
+        except optimizador.OptimizadorError as exc:
+            raise HTTPException(status_code=400, detail=f"{grupo['material'] or 'Material'}: {exc}")
+        resultados.append((grupo["material"], resultado))
+
+    return resultados
 
 
 async def _calcular_plano(solicitud: dict) -> tuple[list[tuple[str | None, optimizador.Resultado]], dict]:
@@ -1059,37 +1129,17 @@ async def _calcular_plano(solicitud: dict) -> tuple[list[tuple[str | None, optim
         raise HTTPException(status_code=400, detail=detalle)
     maquina = await db.obtener_configuracion_maquina()
     tipo_corte = solicitud["tipo_corte"]
-    kerf_mm, margen_mm = _parametros_corte(maquina, tipo_corte)
-    espesor_canto = (
-        float(solicitud["espesor_canto_mm"])
-        if solicitud.get("espesor_canto_mm") is not None
-        else float(maquina["espesor_canto_default_mm"])
-    )
-    resultados = []
-    for grupo in grupos:
-        ancho, largo, tiene_veta = grupo["medida"]
-        try:
-            resultado = await asyncio.to_thread(
-                optimizador.calcular_resultado,
-                grupo["cortes"], ancho, largo,
-                kerf_mm=kerf_mm,
-                margen_mm=margen_mm,
-                modo_canto=maquina["modo_canto"],
-                espesor_canto_mm=espesor_canto,
-                canto_umbral_mm=float(maquina["canto_umbral_mm"]),
-                tiene_veta=tiene_veta,
-                numero_orden=str(solicitud.get("id") or "-"), cliente=solicitud.get("contacto") or "-",
-                tipo_corte=f"{TIPOS_CORTE[tipo_corte]} ({kerf_mm:g} mm)",
-                fecha=str(solicitud["creado_en"].date()) if solicitud.get("creado_en") else "-",
-            )
-        except optimizador.OptimizadorError as exc:
-            raise HTTPException(status_code=400, detail=f"{grupo['material'] or 'Material'}: {exc}")
-        resultados.append((grupo["material"], resultado))
-
+    opciones = _opciones_corte(maquina, TipoCorte(tipo_corte), solicitud.get("espesor_canto_mm"))
+    resultados = await _optimizar_grupos(solicitud, grupos, maquina)
     resumen = await asyncio.to_thread(optimizador.resumen_de_grupos, resultados)
+    from optimizador.seccionadora import metricas, por_material
+    resumen["seccionadora"] = [s for _, r in resultados for s in por_material(r)]
+    resumen.update(metricas(resumen["seccionadora"]) or {})
+    if tipo_corte == "router" and not sin_medida:
+        resumen["estimacion_router"] = _total_corte(resultados, tipo_corte, maquina)
     resumen.update(
         materiales_sin_medida=sin_medida, tipo_corte=tipo_corte, tipo_corte_nombre=TIPOS_CORTE[tipo_corte],
-        corte_mm=kerf_mm, margen_mm=margen_mm,
+        corte_mm=opciones["kerf_mm"], margen_mm=opciones["margen_mm"],
     )
     return resultados, resumen
 
@@ -1245,20 +1295,42 @@ async def _plano_archivo_o_404(solicitud_id: int, clave: str) -> bytes | None:
 
 
 @app.get("/dashboard/solicitudes/{solicitud_id}/plano/dxf", dependencies=[Depends(requerir_sesion)])
-async def plano_dxf_endpoint(solicitud_id: int):
-    contenido = await _plano_archivo_o_404(solicitud_id, "dxf_zip")
+async def plano_dxf_endpoint(solicitud_id: int, maquina: bool = False):
+    from optimizador.dxf_export import preparar_descarga
+    if maquina:
+        archivos = await db.obtener_plano_archivos(solicitud_id)
+        solicitud = await obtener_o_404(solicitud_id)
+        if not archivos or archivos["huella"] != _huella_plano(solicitud):
+            raise HTTPException(409, "Recalculá el plano antes de descargar el DXF de máquina.")
+        plano = await db.obtener_plano_resumen(solicitud_id)
+        if not plano or plano["resumen"].get("materiales_sin_medida"):
+            raise HTTPException(409, "Completá las medidas de todos los materiales y recalculá el plano.")
+        try:
+            datos, ext = await asyncio.to_thread(preparar_descarga, archivos["dxf_zip"], solicitud_id, True)
+        except ValueError:
+            raise HTTPException(409, "No se pudo validar el DXF. Revisá y recalculá el plano.")
+        return Response(datos, media_type="application/dxf" if ext == "dxf" else "application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="orden-{solicitud_id:06d}-CAM.{ext}"',
+                                 "Cache-Control": "no-store"})
+    archivo = await _plano_archivo_o_404(solicitud_id, "dxf_zip")
+    contenido, _ = await asyncio.to_thread(preparar_descarga, archivo, solicitud_id, False)
     return Response(
         content=contenido, media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="solicitud-{solicitud_id}-dxf.zip"'},
+        headers={"Content-Disposition": f'attachment; filename="orden-{solicitud_id:06d}-dxf.zip"'},
     )
 
 
 @app.get("/dashboard/solicitudes/{solicitud_id}/plano/pdf", dependencies=[Depends(requerir_sesion)])
-async def plano_pdf_endpoint(solicitud_id: int):
+async def plano_pdf_endpoint(solicitud_id: int, imprimir: bool = False):
     contenido = await _plano_archivo_o_404(solicitud_id, "pdf")
+    if not contenido:
+        raise HTTPException(status_code=409, detail="Recalculá el plano para generar este PDF.")
+    modo = "inline" if imprimir else "attachment"
+    tipo = "operativo"
     return Response(
         content=contenido, media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="solicitud-{solicitud_id}-orden-de-corte.pdf"'},
+        headers={"Content-Disposition": f'{modo}; filename="orden-{solicitud_id:06d}-{tipo}.pdf"',
+                 "Cache-Control": "no-store"},
     )
 
 
@@ -1269,7 +1341,7 @@ async def plano_etiquetas_endpoint(solicitud_id: int):
         raise HTTPException(status_code=404, detail="No hay piezas colocadas para generar etiquetas")
     return Response(
         content=contenido, media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="solicitud-{solicitud_id}-etiquetas.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="orden-{solicitud_id:06d}-etiquetas.pdf"'},
     )
 
 
@@ -1436,6 +1508,15 @@ async def _cliente_o_ingresar(request: Request, volver: str):
 
 async def _pagina_mi_cuenta(request: Request, cliente: dict, aviso: str | None = None, error: str | None = None,
                             status_code: int = 200):
+    return _pagina_cuenta(request, "cuenta_mi_cuenta.html", {
+        "cliente": cliente, "aviso": aviso, "error": error}, status_code)
+
+
+@app.get("/mis-pedidos", response_class=HTMLResponse, dependencies=[Depends(requerir_cuentas)])
+async def mis_pedidos_page(request: Request):
+    cliente, ingresar_primero = await _cliente_o_ingresar(request, "/mis-pedidos")
+    if ingresar_primero:
+        return ingresar_primero
     pedidos = await db.listar_solicitudes_de_cliente(cliente["id"])
     for p in pedidos:
         p["titulo"] = _titulo_trabajo(p)
@@ -1444,8 +1525,8 @@ async def _pagina_mi_cuenta(request: Request, cliente: dict, aviso: str | None =
         p["estado_texto"] = ESTADOS_LABELS.get(p["estado"], p["estado"])
         if p["estado"] == "confirmada" and p["etapa_produccion"]:
             p["estado_texto"] = ETAPAS_LABELS.get(p["etapa_produccion"], p["estado_texto"])
-    return _pagina_cuenta(request, "cuenta_mi_cuenta.html", {
-        "cliente": cliente, "pedidos": pedidos, "aviso": aviso, "error": error}, status_code)
+    return _pagina_cuenta(request, "cuenta_mis_pedidos.html", {
+        "cliente": cliente, "pedidos": pedidos})
 
 
 @app.get("/mi-cuenta", response_class=HTMLResponse, dependencies=[Depends(requerir_cuentas)])

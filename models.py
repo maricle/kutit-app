@@ -33,6 +33,7 @@ class FormaPieza(BaseModel):
 
 
 class TipoCorte(str, Enum):
+    vertical = "vertical"
     router = "router"
     laser = "laser"
 
@@ -75,7 +76,7 @@ class SolicitudCorteIn(BaseModel):
     material: Optional[str] = "MDF"
     material_id: Optional[int] = None
     material_manual_id: Optional[int] = None
-    tipo_corte: TipoCorte = TipoCorte.router
+    tipo_corte: TipoCorte = TipoCorte.vertical
     cortes: list[FilaCorte] = Field(default_factory=list)
 
     @field_validator("contacto", "telefono")
@@ -136,6 +137,7 @@ class MedidaMaterialIn(BaseModel):
 
 
 class DistribucionIn(BaseModel):
+    tipo_corte: TipoCorte = TipoCorte.vertical
     cortes: list[FilaCorte]
     ancho_placa: int
     largo_placa: int
@@ -174,6 +176,10 @@ class EmpresaIn(BaseModel):
 
 
 class ConfiguracionMaquinaIn(BaseModel):
+    vertical_kerf_mm: float = Field(default=4, ge=0.01, allow_inf_nan=False)
+    vertical_margen_mm: float = Field(default=10, ge=0, allow_inf_nan=False)
+    router_avance_mm_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    router_pasadas: int | None = Field(default=None, gt=0, le=2147483647, strict=True)
     kerf_mm: float
     margen_mm: float = 0
     laser_kerf_mm: float = Field(default=0.2, ge=0)

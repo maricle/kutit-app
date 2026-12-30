@@ -1,0 +1,43 @@
+﻿<style>
+  #analisisFoto{position:fixed;inset:0;margin:auto;width:min(330px,90vw);padding:28px 20px 20px;border:0;border-radius:18px;background:#fff;color:#20232a;text-align:center;box-shadow:0 16px 60px #0003}
+  #analisisFoto::backdrop{background:rgba(28,31,36,.62)}
+  body:has(#analisisFoto[open]){overflow:hidden}
+  #analisisFoto .rueda{box-sizing:border-box;width:48px;height:48px;border-radius:50%;border:5px solid #eee;border-top-color:#ffca00;border-right-color:#ffca00;margin:0 auto 18px;animation:giroFoto .85s linear infinite}
+  @keyframes giroFoto{to{transform:rotate(360deg)}}
+  @media(prefers-reduced-motion:reduce){ #analisisFoto .rueda{animation:none}}
+  #analisisFoto strong{display:block;font-size:19px}
+  #analisisFoto p{font-size:14px;color:#505762;margin:8px 0 14px}
+  #analisisFoto button{background:#f1f2f4;border:0;border-radius:8px;color:#292d35;padding:10px 20px;font:inherit;cursor:pointer}
+</style>
+<dialog id="analisisFoto" aria-labelledby="tituloAnalisis" aria-describedby="detalleAnalisis">
+  <div class="rueda" aria-hidden="true"></div>
+  <strong id="tituloAnalisis">Analizando foto…</strong>
+  <p id="detalleAnalisis">Estamos leyendo las piezas y sus medidas. Puede tardar unos segundos.</p>
+  <button type="button">Cancelar</button>
+</dialog>
+<script>
+async function analizarFoto(url, formData){
+  const aviso = document.getElementById('analisisFoto');
+  const controlador = new AbortController();
+  const cancelar = () => controlador.abort();
+  const boton = aviso.querySelector('button');
+  aviso.addEventListener('cancel', cancelar);
+  boton.addEventListener('click', cancelar);
+  try {
+    aviso.showModal();
+    const res = await fetch(url, {method:'POST', body:formData, signal:controlador.signal});
+    const data = await res.json().catch(() => ({}));
+    if (controlador.signal.aborted) return null;
+    if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo leer la imagen');
+    return data;
+  } catch (err) {
+    if (controlador.signal.aborted) return null;
+    throw err;
+  } finally {
+    aviso.removeEventListener('cancel', cancelar);
+    boton.removeEventListener('click', cancelar);
+    aviso.close();
+  }
+}
+</script>
+

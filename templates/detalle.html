@@ -12,6 +12,11 @@
   <div class="card-body">
     <div class="pedido-resumen">
       <strong>{{ solicitud.contacto }}</strong>
+      <a class="btn btn-primary btn-sm descarga-plano {{ 'disabled' if not plano_generado or plano_desactualizado }}"
+         href="/dashboard/solicitudes/{{ sol.id }}/plano/pdf?imprimir=true" target="_blank" rel="noopener"
+         {% if not plano_generado or plano_desactualizado %}aria-disabled="true" tabindex="-1"{% endif %}>
+        <i class="fas fa-print mr-1"></i>Imprimir placas
+      </a>
       <span>{{ solicitud.telefono }}</span>
       {% if solicitud.fecha %}<span title="Fecha del pedido">{{ solicitud.fecha.split('-') | reverse | join('/') }}</span>{% endif %}
       <span class="badge badge-secondary">{{ estado_label }}</span>
@@ -94,6 +99,9 @@
 {% endblock %}
 
 {% block scripts %}
+{% include "_analizando_foto.html" %}
+{% include "_guia_sierra.html" %}
+<script src="/static/guia_sierra.js?v={{ static_v }}"></script>
 <script src="/static/panel_lineas.js?v={{ static_v }}"></script>
 <script src="/static/visor_placas.js?v={{ static_v }}"></script>
 <script src="/static/panel_pedido.js?v={{ static_v }}"></script>
@@ -182,7 +190,7 @@ campo('btnCopiarEnlace').addEventListener('click', async () => {
 
 // ---------------------------------------------------------------- plano
 iniciarPedido({
-  nombreJpg: `solicitud-${ID}`,
+  nombreJpg: `orden-${String(ID).padStart(6,"0")}`,
   plano: {{ {'placas': plano_generado.resumen.num_placas, 'alDia': not plano_desactualizado} | tojson if plano_generado else 'null' }},
   planoGuardado: () => pedirJson(`/dashboard/solicitudes/${ID}/plano`),
   // Primera vez que se abre el pedido: se calcula solo. El servidor no

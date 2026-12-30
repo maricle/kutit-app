@@ -107,13 +107,13 @@ The image itself is never stored.
 (server-renders the rows, DataTables — SB Admin 2's usual pairing — handles
 sort/search/paging client-side) built in `main._lista_precios()` by merging
 four sources every time the page loads:
-1. The two fixed services (`ODOO_PRODUCT_CORTE_ID`/`_CANTO_ID`) with their live Odoo price.
-2. Materials dynamically discovered in Odoo (`odoo_client.listar_materiales`).
+1. The two fixed services (`ODOO_PRODUCT_CORTE_ID`/`_CANTO_ID`) with their last known Odoo price.
+2. Materials discovered in Odoo (`odoo_client.listar_materiales`), from the saved copy (see **Odoo catalog cache**).
 3. Local overrides/dimensions for either of the above (`medidas_material`).
 4. Fully manual items with no Odoo product (`materiales_manuales`).
 
 Each row's *effective* price is its `precio_manual` override if set, else the
-live Odoo price. Actions per row:
+last known Odoo price. Actions per row:
 - **Guardar** — for an Odoo-backed row, upserts its `medidas_material` override
   (dimensions/active state/manual price); for a manual row, updates it in place.
 - **Archivar/Activar** — toggles active state (`habilitado`). Inactive rows are
@@ -174,6 +174,7 @@ what's missing and the redirect URI to register in Google
 | GET | `/dashboard/precios` | cookie | Unified, sortable/filterable price list — services and materials, Odoo and manual (see **Pricing**) |
 | POST | `/dashboard/precios/medidas` | cookie | Save an Odoo-backed item's dimensions/active state/manual price override |
 | DELETE | `/dashboard/precios/medidas/{odoo_id}` | cookie | Clear local overrides for an Odoo-backed item (reverts to live Odoo values) |
+| POST | `/dashboard/odoo/actualizar` | cookie | "Actualizar ahora": refresh the saved Odoo catalog right away (see **Odoo catalog cache**) |
 | POST | `/dashboard/precios/materiales-manuales` | cookie | Create or update a manual (non-Odoo) priced item |
 | DELETE | `/dashboard/precios/materiales-manuales/{id}` | cookie | Permanently delete a manual priced item |
 | POST | `/dashboard/extraer-piezas` | cookie | Extract a cut list from an uploaded photo (see **Photo extraction**) |
@@ -190,6 +191,23 @@ what's missing and the redirect URI to register in Google
 | POST | `/solicitudes/{id}/cancelar` | cookie | Cancel order with optional reason |
 | DELETE | `/solicitudes/{id}` | cookie | Delete order and its cut lines |
 | POST | `/solicitudes/{id}/odoo` | cookie | (Re-)send the order to Odoo as a quotation (blocked once `cancelada`) |
+
+## Odoo catalog cache
+
+The customer form (`/materiales`, `/precios`) and the panel never wait for
+Odoo: they read the last good answer saved in `cache_odoo` (one row per key:
+`materiales` and `precios_servicios`). `cache_odoo.actualizar_cada_tanto()`
+runs in the background from app startup and refreshes it every
+`cache_odoo.INTERVALO_SEG` (10 minutes); **Panel → Precios → Actualizar ahora**
+refreshes it on demand. If Odoo fails, the last good copy stays and the reason
+is shown in Panel → Precios. Before the first good answer, the form shows the
+built-in fallback list (MDF, Acrílico) plus the manual materials.
+
+All Odoo calls go through `odoo_client._rpc`: a redirect, a connection error,
+a timeout (`odoo_client.TIMEOUT_SEG`, 30 s), a non-XML answer or an Odoo
+`Fault` all become `OdooError` (`OdooRechazo` for a `Fault`), which every
+caller already handles. `ODOO_URL` must be the `https://` address: since the
+Odoo 20 upgrade, `http://` redirects and XML-RPC does not follow redirects.
 
 ## Odoo sync
 

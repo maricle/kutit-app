@@ -36,6 +36,9 @@ def calcular_resultado(
     cliente: str = "-",
     fecha: str = "-",
     tipo_corte: str = "",
+    titulo_trabajo: str = "",
+    vertical: bool = False,
+    permitir_repaso: bool = False,
 ) -> Resultado:
     """Corre el nesting real (empaquetador guillotina de Kutit Adrian) sobre
     los cortes dados. Todos los parámetros de máquina/canto/veta vienen
@@ -54,12 +57,17 @@ def calcular_resultado(
         espesor_canto=espesor_canto_mm,
         canto_umbral=canto_umbral_mm,
         numero_orden=numero_orden,
+        titulo_trabajo=titulo_trabajo,
+        vertical=vertical,
         cliente=cliente,
         fecha=fecha,
         tipo_corte=tipo_corte,
     )
     piezas = piezas_desde_cortes(cortes, cfg.espesor_canto)
     aplicar_modo_canto_a_todas(piezas, cfg.modo_canto, cfg.canto_umbral)
+    if vertical:
+        from .vertical import optimizar_vertical
+        return optimizar_vertical(piezas, cfg, permitir_repaso)
     return optimizar(piezas, cfg)
 
 
@@ -90,13 +98,17 @@ def resultado_a_resumen(resultado: Resultado) -> dict:
     grupo de tamaño (ver _preview_png_base64) — no un dibujo aparte en el
     frontend, para no duplicar la lógica de colores/leyenda que ya usan el
     PDF y el DXF."""
-    from .resumen import metros_lineales_canto, metros_lineales_corte, metros_recorrido_router
+    from .resumen import cantidad_cortes, metros_lineales_canto, metros_lineales_corte, metros_recorrido_router, servicios_corte
 
     colores_grupo = colores.asignar_colores_grupo(resultado)
 
     placas = []
     for placa in resultado.placas:
         placas.append({
+            **({"medida_sierra": (
+                f"{placa.largo:g} × {placa.ancho:g} mm · útil tras refilado "
+                f"{resultado.config.largo_util:g} × {resultado.config.ancho_util:g} mm"
+            )} if resultado.config.vertical else {}),
             "ancho": placa.ancho,
             "largo": placa.largo,
             "piezas": len(placa.piezas),
@@ -111,6 +123,8 @@ def resultado_a_resumen(resultado: Resultado) -> dict:
         "total_piezas": resultado.total_piezas,
         "aprovechamiento": round(resultado.aprovechamiento_global, 1),
         "sobrante": round(100 - resultado.aprovechamiento_global, 1),
+        "cantidad_cortes": cantidad_cortes(resultado),
+        **servicios_corte(resultado),
         "metros_corte": round(metros_lineales_corte(resultado), 2),
         "metros_canto": round(metros_lineales_canto(resultado), 2),
         "metros_recorrido": round(metros_recorrido_router(resultado), 2),
@@ -141,6 +155,8 @@ def resumen_de_grupos(grupos: list[tuple[str | None, Resultado]]) -> dict:
         "total_piezas": sum(r["total_piezas"] for r in resumenes),
         "aprovechamiento": aprovechamiento,
         "sobrante": round(100 - aprovechamiento, 1),
+        "cantidad_cortes": sum(r["cantidad_cortes"] for r in resumenes),
+        **{k: sum(r[k] for r in resumenes) for k in ("piezas_rectas", "piezas_cnc", "cortes_rectos", "metros_cnc")},
         "metros_corte": round(sum(r["metros_corte"] for r in resumenes), 2),
         "metros_canto": round(sum(r["metros_canto"] for r in resumenes), 2),
         "metros_recorrido": round(sum(r["metros_recorrido"] for r in resumenes), 2),

@@ -137,6 +137,7 @@ class PiezaColocada:
     ancho_x: float
     alto_y: float
     rotada: bool
+    cortes_generados: int = 0
 
     @property
     def area(self) -> float:
@@ -180,6 +181,8 @@ class Placa:
     sobrantes: list[Sobrante] = field(default_factory=list)
     cortes: int = 0
     longitud_cortes: float = 0.0
+    divisiones: list[tuple] = field(default_factory=list)
+    repasos: int = 0
 
     @property
     def area(self) -> float:
@@ -210,6 +213,8 @@ class Config:
 
     # -- datos de la orden, solo para la cabecera del PDF --------------
     numero_orden: str = "-"
+    titulo_trabajo: str = ""
+    vertical: bool = False
     cliente: str = "-"
     fecha: str = "-"
     tipo_corte: str = ""

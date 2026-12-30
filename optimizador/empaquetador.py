@@ -92,6 +92,7 @@ class _Guillotine:
         self.libres: list[_Rect] = [_Rect(0.0, 0.0, ancho_x, alto_y)]
         self.cortes = 0
         self.longitud_cortes = 0.0
+        self.divisiones = []
 
     def buscar(
         self, w: float, h: float, permitir_rotacion: bool
@@ -143,19 +144,23 @@ class _Guillotine:
                 nuevos.append(_Rect(libre.x, libre.y + h, libre.w, sobra_alto))
                 self.cortes += 1
                 self.longitud_cortes += libre.w
+                self.divisiones.append((libre.x, libre.y, libre.w, libre.h, "H", h))
             if sobra_ancho > EPS:
                 nuevos.append(_Rect(libre.x + w, libre.y, sobra_ancho, h))
                 self.cortes += 1
                 self.longitud_cortes += h
+                self.divisiones.append((libre.x, libre.y, libre.w, h, "V", w))
         else:
             if sobra_ancho > EPS:
                 nuevos.append(_Rect(libre.x + w, libre.y, sobra_ancho, libre.h))
                 self.cortes += 1
                 self.longitud_cortes += libre.h
+                self.divisiones.append((libre.x, libre.y, libre.w, libre.h, "V", w))
             if sobra_alto > EPS:
                 nuevos.append(_Rect(libre.x, libre.y + h, w, sobra_alto))
                 self.cortes += 1
                 self.longitud_cortes += w
+                self.divisiones.append((libre.x, libre.y, w, libre.h, "H", h))
 
         self.libres.extend(r for r in nuevos if r.w > EPS and r.h > EPS)
 
@@ -292,11 +297,13 @@ def _empaquetar(piezas: list[Pieza], config: Config) -> Resultado:
             mejor_idx, mejor_pos = len(contenedores) - 1, pos
 
         x, y, w_usado, h_usado, rotada = mejor_pos
+        antes = contenedores[mejor_idx].cortes
         contenedores[mejor_idx].colocar(x, y, w_usado, h_usado)
 
         placas[mejor_idx].piezas.append(
             PiezaColocada(
                 pieza=pieza,
+                cortes_generados=contenedores[mejor_idx].cortes - antes,
                 indice_placa=mejor_idx + 1,
                 x=x + config.margen,
                 y=y + config.margen,
@@ -308,6 +315,7 @@ def _empaquetar(piezas: list[Pieza], config: Config) -> Resultado:
 
     for contenedor, placa in zip(contenedores, placas):
         placa.cortes = contenedor.cortes
+        placa.divisiones = contenedor.divisiones
         placa.longitud_cortes = contenedor.longitud_cortes
         placa.sobrantes = _sobrantes_de(contenedor, config)
 
@@ -379,18 +387,18 @@ def _empaquetar_planificado(piezas: list[Pieza], config: Config) -> Resultado:
                 "El planificador no encontró ninguna colocación para una placa vacía."
             )
 
-        for c in plan:
-            contenedor.colocar(c.x, c.y, c.w, c.h)
-
         usados = Counter(c.tipo for c in plan)
         for indice, cantidad in usados.items():
             tipos[indice].cantidad -= cantidad
 
         for c in plan:
+            antes = contenedor.cortes
+            contenedor.colocar(c.x, c.y, c.w, c.h)
             pieza_real = colas[c.tipo].pop(0)
             placa.piezas.append(
                 PiezaColocada(
                     pieza=pieza_real,
+                    cortes_generados=contenedor.cortes - antes,
                     indice_placa=placa.indice,
                     x=c.x + config.margen,
                     y=c.y + config.margen,
@@ -401,6 +409,7 @@ def _empaquetar_planificado(piezas: list[Pieza], config: Config) -> Resultado:
             )
 
         placa.cortes = contenedor.cortes
+        placa.divisiones = contenedor.divisiones
         placa.longitud_cortes = contenedor.longitud_cortes
         placa.sobrantes = _sobrantes_de(contenedor, config)
         placas.append(placa)
